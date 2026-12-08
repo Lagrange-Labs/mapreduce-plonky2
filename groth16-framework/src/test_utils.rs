@@ -23,9 +23,24 @@ pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
     asset_dir: &str,
     plonky2_proof: &[u8],
 ) {
+    prove_and_verify::<G>(asset_dir, plonky2_proof, false)
+}
+
+/// Same as `test_groth16_proving_and_verification_for`, but the prover loads `r1cs.bin`,
+/// `pk.bin` and `circuit.bin` with `Groth16Prover::new`, which streams them from the asset
+/// dir. `Groth16Prover::from_bytes` holds the raw bytes, their base64 copies and the decoded
+/// keys at once, which for BLS12-381 (pk.bin ~26 GB) does not fit in 125 GB of RAM.
+pub fn test_groth16_proving_and_verification_from_files_for<G: Groth16Curve>(
+    asset_dir: &str,
+    plonky2_proof: &[u8],
+) {
+    prove_and_verify::<G>(asset_dir, plonky2_proof, true)
+}
+
+fn prove_and_verify<G: Groth16Curve>(asset_dir: &str, plonky2_proof: &[u8], from_files: bool) {
     // Generate the Groth16 proof.
     let plonky2_proof = deserialize_proof(plonky2_proof).unwrap();
-    let groth16_proof = groth16_prove::<G>(asset_dir, &plonky2_proof);
+    let groth16_proof = groth16_prove::<G>(asset_dir, &plonky2_proof, from_files);
     assert_eq!(groth16_proof.proofs.len(), G::PROOF_WORDS);
     assert_eq!(groth16_proof.inputs.len(), 3);
 
@@ -51,15 +66,19 @@ pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
 fn groth16_prove<G: Groth16Curve>(
     asset_dir: &str,
     plonky2_proof: &ProofWithPublicInputs<F, C, D>,
+    from_files: bool,
 ) -> Groth16Proof {
-    // Read r1cs, pk and circuit bytes from asset dir.
-    let r1cs = read_file(Path::new(asset_dir).join("r1cs.bin")).unwrap();
-    let pk = read_file(Path::new(asset_dir).join("pk.bin")).unwrap();
-    let circuit = read_file(Path::new(asset_dir).join("circuit.bin")).unwrap();
-
     // Initialize the Groth16 prover.
-    let prover = Groth16Prover::<G>::from_bytes(r1cs, pk, circuit)
-        .expect("Failed to initialize the prover");
+    let prover = if from_files {
+        Groth16Prover::<G>::new(asset_dir)
+    } else {
+        // Read r1cs, pk and circuit bytes from asset dir.
+        let r1cs = read_file(Path::new(asset_dir).join("r1cs.bin")).unwrap();
+        let pk = read_file(Path::new(asset_dir).join("pk.bin")).unwrap();
+        let circuit = read_file(Path::new(asset_dir).join("circuit.bin")).unwrap();
+        Groth16Prover::<G>::from_bytes(r1cs, pk, circuit)
+    }
+    .expect("Failed to initialize the prover");
 
     // Construct the file paths to save the Groth16 and full proofs.
     let groth16_proof_path = Path::new(asset_dir).join("groth16_proof.json");

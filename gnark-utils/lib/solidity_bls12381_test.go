@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"os"
@@ -101,12 +102,9 @@ contract VerifierTest {
 }
 `
 
-// Generates a verifier for a small BLS12-381 circuit and checks it on Prague's EVM with forge:
-// a valid proof verifies, and wrong inputs, unreduced inputs, invalid and non-canonical
-// points and swapped points are rejected with the right error.
-// Skipped when forge is not on PATH; forge must be able to use a local solc (SOLC env var or
-// solc on PATH), e.g. `nix shell nixpkgs#foundry nixpkgs#solc`.
-func TestSolidityVerifierBLS12381(t *testing.T) {
+// forgeTools returns forge and solc, or skips the test if they are not available.
+func forgeTools(t *testing.T) (string, string) {
+	t.Helper()
 	forge, err := exec.LookPath("forge")
 	if err != nil {
 		t.Skip("forge not on PATH")
@@ -117,6 +115,68 @@ func TestSolidityVerifierBLS12381(t *testing.T) {
 			t.Skip("solc not on PATH and SOLC not set")
 		}
 	}
+	return forge, solc
+}
+
+// runSolidityVerifierTests generates the verifier for vk and runs the Solidity test cases
+// against `words` (the EVM-encoded proof) and `inputs` (the 3 public inputs, as Solidity
+// literals) on Prague's EVM.
+func runSolidityVerifierTests(t *testing.T, vk *groth16_bls12381.VerifyingKey, words, inputs []string) {
+	t.Helper()
+	forge, solc := forgeTools(t)
+	if len(words) != 16 || len(inputs) != 3 {
+		t.Fatalf("got %d proof words and %d inputs, want 16 and 3", len(words), len(inputs))
+	}
+
+	dir := t.TempDir()
+	if out := os.Getenv("SOLIDITY_TEST_DIR"); out != "" { // keep the project for inspection
+		dir = filepath.Join(out, t.Name())
+	}
+	for _, d := range []string{"src", "test"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var contract bytes.Buffer
+	if err := ExportSolidityBLS12381(vk, &contract); err != nil {
+		t.Fatal(err)
+	}
+	var proofLines, inputLines strings.Builder
+	for i, word := range words {
+		fmt.Fprintf(&proofLines, "        p[%d] = %s;\n", i, word)
+	}
+	for i, v := range inputs {
+		fmt.Fprintf(&inputLines, "        i[%d] = %s;\n", i, v)
+	}
+	files := map[string]string{
+		"src/Verifier.sol":    contract.String(),
+		"test/Verifier.t.sol": fmt.Sprintf(solidityVerifierTest, proofLines.String(), inputLines.String()),
+		"foundry.toml":        fmt.Sprintf("[profile.default]\nsrc = \"src\"\ntest = \"test\"\nout = \"out\"\nevm_version = \"prague\"\noffline = true\nsolc = %q\n", solc),
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := exec.Command(forge, "test", "--root", dir, "-vv")
+	out, err := cmd.CombinedOutput()
+	t.Logf("forge output:\n%s", out)
+	if err != nil {
+		t.Fatalf("forge test failed: %v", err)
+	}
+	if !strings.Contains(string(out), "6 passed") {
+		t.Fatal("expected all 6 Solidity tests to pass")
+	}
+}
+
+// Generates a verifier for a small BLS12-381 circuit and checks it on Prague's EVM with forge:
+// a valid proof verifies, and wrong inputs, unreduced inputs, invalid and non-canonical
+// points and swapped points are rejected with the right error.
+// Skipped when forge is not on PATH; forge must be able to use a local solc (SOLC env var or
+// solc on PATH), e.g. `nix shell nixpkgs#foundry nixpkgs#solc`.
+func TestSolidityVerifierBLS12381(t *testing.T) {
+	forgeTools(t)
 
 	curve := ecc.BLS12_381
 	cs, err := frontend.Compile(curve.ScalarField(), r1cs.NewBuilder, &threePublicCircuit{})
@@ -143,45 +203,31 @@ func TestSolidityVerifierBLS12381(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runSolidityVerifierTests(t, vk.(*groth16_bls12381.VerifyingKey), words,
+		[]string{a.String(), b.String(), c.String()})
+}
 
-	dir := t.TempDir()
-	if out := os.Getenv("SOLIDITY_TEST_DIR"); out != "" { // keep the project for inspection
-		dir = out
+// Same checks on the real wrapper circuit: GROTH16_ASSET_DIR must contain the vk.bin of a
+// BLS12-381 setup and the groth16_proof.json produced by groth16-framework's
+// test_groth16_proving_existing_assets_bls12_381 (or ..._simple_bls12_381).
+func TestSolidityVerifierBLS12381RealAssets(t *testing.T) {
+	assetDir := os.Getenv("GROTH16_ASSET_DIR")
+	if assetDir == "" {
+		t.Skip("GROTH16_ASSET_DIR not set")
 	}
-	for _, d := range []string{"src", "test"} {
-		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var contract bytes.Buffer
-	if err := ExportSolidityBLS12381(vk.(*groth16_bls12381.VerifyingKey), &contract); err != nil {
+	forgeTools(t)
+
+	vk, err := LoadVerifierKey(assetDir, ecc.BLS12_381)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var proofLines, inputLines strings.Builder
-	for i, word := range words {
-		fmt.Fprintf(&proofLines, "        p[%d] = %s;\n", i, word)
-	}
-	for i, v := range []*big.Int{a, b, c} {
-		fmt.Fprintf(&inputLines, "        i[%d] = %s;\n", i, v.String())
-	}
-	files := map[string]string{
-		"src/Verifier.sol":    contract.String(),
-		"test/Verifier.t.sol": fmt.Sprintf(solidityVerifierTest, proofLines.String(), inputLines.String()),
-		"foundry.toml":        fmt.Sprintf("[profile.default]\nsrc = \"src\"\ntest = \"test\"\nout = \"out\"\nevm_version = \"prague\"\noffline = true\nsolc = %q\n", solc),
-	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	cmd := exec.Command(forge, "test", "--root", dir, "-vv")
-	out, err := cmd.CombinedOutput()
-	t.Logf("forge output:\n%s", out)
+	raw, err := os.ReadFile(filepath.Join(assetDir, "groth16_proof.json"))
 	if err != nil {
-		t.Fatalf("forge test failed: %v", err)
+		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "6 passed") {
-		t.Fatal("expected all 6 Solidity tests to pass")
+	var proof Groth16Proof
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		t.Fatal(err)
 	}
+	runSolidityVerifierTests(t, vk.(*groth16_bls12381.VerifyingKey), proof.Proofs, proof.Inputs)
 }
