@@ -108,7 +108,9 @@ fn wrapped_circuit_digest<G: Groth16Curve>(wrapper: &WrapCircuit<G>) -> String {
     format!("0x{}", hex::encode(padded))
 }
 
-/// Add a constant of circuit digest to the verifier contract file.
+/// Add the constants of circuit digest and proof size (`GROTH16_PROOF_WORDS`, the
+/// length of the `proof` array of `verifyProof`) to the verifier contract file.
+/// `Groth16VerifierExtension` reads both, so it works with either curve's verifier.
 fn add_circuit_digest_to_verifier_contract<G: Groth16Curve>(
     contract_file_path: &str,
     wrapper: &WrapCircuit<G>,
@@ -130,10 +132,15 @@ fn add_circuit_digest_to_verifier_contract<G: Groth16Curve>(
         .rfind('}')
         .ok_or(anyhow!("No '}}' found in the verifier contract file"))?;
 
-    // Write the constant of circuit digest to the file.
+    // Write the constants of circuit digest and proof size to the file.
+    let proof_words = G::PROOF_WORDS;
     fd.seek(SeekFrom::Start(offset as u64))?;
     fd.write_all(
-        format!("\n    bytes32 constant CIRCUIT_DIGEST = {circuit_digest};\n}}").as_bytes(),
+        format!(
+            "\n    bytes32 constant CIRCUIT_DIGEST = {circuit_digest};\n\n    \
+             uint32 constant GROTH16_PROOF_WORDS = {proof_words};\n}}"
+        )
+        .as_bytes(),
     )?;
 
     Ok(())

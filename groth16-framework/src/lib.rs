@@ -165,6 +165,7 @@ mod tests {
         let contract = std::fs::read_to_string(contract).unwrap();
         assert!(contract.contains("PRECOMPILE_PAIRING_CHECK"));
         assert!(contract.contains("bytes32 constant CIRCUIT_DIGEST = 0x"));
+        assert!(contract.contains("uint32 constant GROTH16_PROOF_WORDS = 16;"));
 
         // Test Groth16 proving and off-chain verification.
         crate::test_utils::test_groth16_proving_and_verification_for::<Bls12381>(
