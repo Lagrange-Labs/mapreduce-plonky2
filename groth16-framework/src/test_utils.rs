@@ -18,8 +18,7 @@ pub fn test_groth16_proving_and_verification(asset_dir: &str, plonky2_proof: &[u
 }
 
 /// Test Groth16 proving, verification and Solidity verification over the curve `G`.
-/// Solidity verification only runs for BN254: other curves have no generated verifier
-/// contract.
+/// Solidity verification only runs in-process for BN254 (see the note below).
 pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
     asset_dir: &str,
     plonky2_proof: &[u8],
@@ -42,7 +41,9 @@ pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
     if G::CURVE == Curve::Bn254 {
         evm_verify(asset_dir, &groth16_proof);
     } else {
-        log::warn!("Skipping Solidity verification: no verifier contract for {:?}", G::CURVE);
+        // revm 3.5 predates EIP-2537; the BLS12-381 contract is tested with forge in
+        // gnark-utils (lib/solidity_bls12381_test.go).
+        log::warn!("Skipping in-process Solidity verification for {:?}", G::CURVE);
     }
 }
 

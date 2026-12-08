@@ -20,9 +20,6 @@ pub const CIRCUIT_DATA_FILENAME: &str = "circuit.bin";
 
 /// The filename of the exported Solidity verifier contract.
 pub const SOLIDITY_VERIFIER_FILENAME: &str = "Verifier.sol";
-/// Wrapped circuit digest (hex, 32 bytes) for curves without a generated
-/// Solidity verifier, which the hand-written verifier contract must embed.
-pub const CIRCUIT_DIGEST_FILENAME: &str = "circuit_digest.txt";
 
 /// Convert a string with `0x` prefix to an U256.
 pub fn hex_to_u256(s: &str) -> Result<U256> {

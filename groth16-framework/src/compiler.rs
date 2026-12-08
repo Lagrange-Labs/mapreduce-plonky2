@@ -1,10 +1,9 @@
 //! Compile the circuit data and generate the asset files
 
 use crate::{
-    curve::{Bn254, Curve, Groth16Curve},
+    curve::{Bn254, Groth16Curve},
     utils::{
-        serialize_circuit_data, write_file, CIRCUIT_DATA_FILENAME, CIRCUIT_DIGEST_FILENAME,
-        SOLIDITY_VERIFIER_FILENAME,
+        serialize_circuit_data, write_file, CIRCUIT_DATA_FILENAME, SOLIDITY_VERIFIER_FILENAME,
     },
     C,
 };
@@ -27,21 +26,18 @@ pub fn compile_and_generate_assets(
     circuit_data: CircuitData<F, C, D>,
     dst_asset_dir: &str,
 ) -> Result<String> {
-    compile_and_generate_assets_for::<Bn254>(circuit_data, dst_asset_dir)?
-        .ok_or_else(|| anyhow!("no Solidity verifier was generated for BN254"))
+    compile_and_generate_assets_for::<Bn254>(circuit_data, dst_asset_dir)
 }
 
 /// Compile the circuit data and generate the asset files over the curve `G`:
-/// `circuit.bin`, `r1cs.bin`, `pk.bin` and `vk.bin`, plus
-/// - for BN254, `Verifier.sol` (with the circuit digest constant appended),
-///   whose path is returned;
-/// - for other curves, where gnark cannot export a Solidity verifier,
-///   `circuit_digest.txt` with the digest the hand-written verifier must embed;
-///   `None` is returned.
+/// `circuit.bin`, `r1cs.bin`, `pk.bin`, `vk.bin` and `Verifier.sol` (gnark's
+/// export for BN254, gnark-utils' EIP-2537 verifier for BLS12-381), with the
+/// circuit digest constant appended to the contract.
+/// This function returns the full file path of the Solidity verifier contract.
 pub fn compile_and_generate_assets_for<G: Groth16Curve>(
     circuit_data: CircuitData<F, C, D>,
     dst_asset_dir: &str,
-) -> Result<Option<String>> {
+) -> Result<String> {
     // Save the circuit data to file `circuit.bin` in the asset dir. It could be
     // reused in proving.
     save_circuit_data(&circuit_data, dst_asset_dir)?;
@@ -61,12 +57,6 @@ pub fn compile_and_generate_assets_for<G: Groth16Curve>(
         G::CURVE,
     )?;
 
-    if G::CURVE != Curve::Bn254 {
-        let digest_path = Path::new(dst_asset_dir).join(CIRCUIT_DIGEST_FILENAME);
-        write_file(digest_path, wrapped_circuit_digest::<G>(&wrapper).as_bytes())?;
-        return Ok(None);
-    }
-
     // Generate the full file path of the Solidity verifier contract.
     let verifier_contract_file_path = Path::new(dst_asset_dir)
         .join(SOLIDITY_VERIFIER_FILENAME)
@@ -76,7 +66,7 @@ pub fn compile_and_generate_assets_for<G: Groth16Curve>(
     // Add a constant of circuit digest to the verifier contract file.
     add_circuit_digest_to_verifier_contract::<G>(&verifier_contract_file_path, &wrapper)?;
 
-    Ok(Some(verifier_contract_file_path))
+    Ok(verifier_contract_file_path)
 }
 
 /// Save the circuit data to file `circuit.bin` in the asset dir.

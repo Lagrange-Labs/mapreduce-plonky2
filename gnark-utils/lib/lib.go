@@ -329,13 +329,6 @@ func SaveVerifierCircuit(assetDir string, r1cs constraint.ConstraintSystem, pk g
 	vkFile.Close()
 	Logger.Info().Msg("Successfully saved verifying key to vk.bin")
 
-	// gnark can only export a Solidity verifier for BN254 (other curves return "not
-	// implemented"); the BLS12-381 verifier contract is written by hand.
-	if vk.CurveID() != ecc.BN254 {
-		Logger.Info().Msgf("no Solidity verifier generated: gnark cannot export one for %s", vk.CurveID())
-		return nil
-	}
-
 	// Save the Solidity verifier contract.
 	err = SaveVerifierSolidity(assetDir, vk)
 	if err != nil {
@@ -348,9 +341,16 @@ func SaveVerifierCircuit(assetDir string, r1cs constraint.ConstraintSystem, pk g
 func SaveVerifierSolidity(assetDir string, vk groth16.VerifyingKey) error {
 	// Create a new buffer and export the VerifyingKey into it as a Solidity
 	// contract and convert the buffer content to a string for further
-	// manipulation.
+	// manipulation. gnark only exports BN254 verifiers; the BLS12-381 one
+	// (EIP-2537) comes from solidity_bls12381.go.
 	buf := new(bytes.Buffer)
-	err := vk.ExportSolidity(buf)
+	var err error
+	switch vk := vk.(type) {
+	case *groth16_bls12381.VerifyingKey:
+		err = ExportSolidityBLS12381(vk, buf)
+	default:
+		err = vk.ExportSolidity(buf)
+	}
 	if err != nil {
 		return errors.Wrap(err, "export verifying key to solidity")
 	}

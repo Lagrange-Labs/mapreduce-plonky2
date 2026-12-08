@@ -145,7 +145,8 @@ mod tests {
     }
 
     /// Test proving and verifying with a simple circuit, over BLS12-381.
-    /// Solidity verification is skipped: there is no generated verifier contract.
+    /// Solidity verification is skipped here (revm 3.5 has no EIP-2537); the generated
+    /// contract is tested with forge in gnark-utils (lib/solidity_bls12381_test.go).
     #[ignore] // Ignore for long running time in CI.
     #[serial]
     #[test]
@@ -158,15 +159,12 @@ mod tests {
         // Build for the simple circuit and generate the plonky2 proof.
         let (circuit_data, proof) = plonky2_build_and_prove();
 
-        // Generate the asset files; no Solidity verifier for this curve.
+        // Generate the asset files, including the EIP-2537 Solidity verifier.
         let contract = compile_and_generate_assets_for::<Bls12381>(circuit_data, ASSET_DIR)
             .expect("Failed to generate the asset files");
-        assert!(contract.is_none());
-        let digest = std::fs::read_to_string(
-            std::path::Path::new(ASSET_DIR).join(utils::CIRCUIT_DIGEST_FILENAME),
-        )
-        .unwrap();
-        assert_eq!(digest.len(), 2 + 64, "digest must be a 0x-prefixed bytes32");
+        let contract = std::fs::read_to_string(contract).unwrap();
+        assert!(contract.contains("PRECOMPILE_PAIRING_CHECK"));
+        assert!(contract.contains("bytes32 constant CIRCUIT_DIGEST = 0x"));
 
         // Test Groth16 proving and off-chain verification.
         crate::test_utils::test_groth16_proving_and_verification_for::<Bls12381>(
