@@ -1,14 +1,15 @@
 //! Initialize the verifier and verify the proofs.
 
-use crate::{go, utils::handle_c_result};
+use crate::{go, utils::handle_c_result, Curve};
 use anyhow::Result;
 use std::ffi::CString;
 
-/// Initialize the verifier.
-pub fn init_verifier(asset_dir: &str) -> Result<()> {
+/// Initialize the verifier with a `vk.bin` generated over `curve`.
+pub fn init_verifier(asset_dir: &str, curve: Curve) -> Result<()> {
     let asset_dir = CString::new(asset_dir)?;
+    let curve = curve.c_name();
 
-    let result = unsafe { go::InitVerifier(asset_dir.as_ptr()) };
+    let result = unsafe { go::InitVerifier(asset_dir.as_ptr(), curve.as_ptr()) };
 
     handle_c_result(result)
 }

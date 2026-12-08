@@ -68,6 +68,7 @@
 use plonky2::plonk::config::PoseidonGoldilocksConfig;
 
 mod compiler;
+mod curve;
 mod evm;
 mod proof;
 pub mod prover;
@@ -78,7 +79,14 @@ mod verifier;
 // The function is used to generate the asset files of `circuit.bin`,
 // `r1cs.bin`, `pk.bin`, `vk.bin` and `Verifier.sol`. It's only necessary to be
 // called for re-generating these asset files when the circuit code changes.
-pub use compiler::compile_and_generate_assets;
+// `compile_and_generate_assets` targets BN254; `compile_and_generate_assets_for`
+// takes the curve as a type parameter.
+pub use compiler::{compile_and_generate_assets, compile_and_generate_assets_for};
+
+// The curve the Groth16 proof is generated over. `Groth16Prover`,
+// `Groth16Verifier` and `compile_and_generate_assets_for` are generic over it,
+// with BN254 as the default.
+pub use curve::{Bls12381, Bn254, Curve, Groth16Curve};
 
 // The exported Groth16 proof struct
 pub use proof::Groth16Proof;
@@ -134,6 +142,36 @@ mod tests {
 
         // Test Groth16 proving, verification and Solidity verification.
         test_groth16_proving_and_verification(ASSET_DIR, &proof);
+    }
+
+    /// Test proving and verifying with a simple circuit, over BLS12-381.
+    /// Solidity verification is skipped: there is no generated verifier contract.
+    #[ignore] // Ignore for long running time in CI.
+    #[serial]
+    #[test]
+    fn test_groth16_proving_simple_bls12_381() {
+        let _ = env_logger::try_init();
+
+        const ASSET_DIR: &str = "groth16_simple_bls12_381";
+        std::fs::create_dir_all(ASSET_DIR).unwrap();
+
+        // Build for the simple circuit and generate the plonky2 proof.
+        let (circuit_data, proof) = plonky2_build_and_prove();
+
+        // Generate the asset files; no Solidity verifier for this curve.
+        let contract = compile_and_generate_assets_for::<Bls12381>(circuit_data, ASSET_DIR)
+            .expect("Failed to generate the asset files");
+        assert!(contract.is_none());
+        let digest = std::fs::read_to_string(
+            std::path::Path::new(ASSET_DIR).join(utils::CIRCUIT_DIGEST_FILENAME),
+        )
+        .unwrap();
+        assert_eq!(digest.len(), 2 + 64, "digest must be a 0x-prefixed bytes32");
+
+        // Test Groth16 proving and off-chain verification.
+        crate::test_utils::test_groth16_proving_and_verification_for::<Bls12381>(
+            ASSET_DIR, &proof,
+        );
     }
 
     /// Build for the plonky2 circuit and generate the proof.

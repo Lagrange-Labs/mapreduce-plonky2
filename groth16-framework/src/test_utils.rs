@@ -2,6 +2,7 @@
 //! TODO: may move this code and the simple unit test of `lib.rs` to `tests/common`.
 
 use crate::{
+    curve::{Bn254, Curve, Groth16Curve},
     prover::groth16::combine_proofs,
     utils::{hex_to_u256, read_file, write_file},
     EVMVerifier, Groth16Proof, Groth16Prover, Groth16Verifier, C,
@@ -11,11 +12,23 @@ use mp2_common::{proof::deserialize_proof, D, F};
 use plonky2::plonk::proof::ProofWithPublicInputs;
 use std::path::Path;
 
-/// Test Groth16 proving, verification and Solidity verification.
+/// Test Groth16 proving, verification and Solidity verification over BN254.
 pub fn test_groth16_proving_and_verification(asset_dir: &str, plonky2_proof: &[u8]) {
+    test_groth16_proving_and_verification_for::<Bn254>(asset_dir, plonky2_proof)
+}
+
+/// Test Groth16 proving, verification and Solidity verification over the curve `G`.
+/// Solidity verification only runs for BN254: other curves have no generated verifier
+/// contract.
+pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
+    asset_dir: &str,
+    plonky2_proof: &[u8],
+) {
     // Generate the Groth16 proof.
     let plonky2_proof = deserialize_proof(plonky2_proof).unwrap();
-    let groth16_proof = groth16_prove(asset_dir, &plonky2_proof);
+    let groth16_proof = groth16_prove::<G>(asset_dir, &plonky2_proof);
+    assert_eq!(groth16_proof.proofs.len(), G::PROOF_WORDS);
+    assert_eq!(groth16_proof.inputs.len(), 3);
 
     // Save the combined full proof.
     let full_proof_path = Path::new(asset_dir).join("full_proof.bin");
@@ -23,22 +36,29 @@ pub fn test_groth16_proving_and_verification(asset_dir: &str, plonky2_proof: &[u
     write_file(full_proof_path, &full_proof).unwrap();
 
     // Verify the proof off-chain.
-    groth16_verify(asset_dir, &groth16_proof);
+    groth16_verify::<G>(asset_dir, &groth16_proof);
 
     // Verify the proof on-chain.
-    evm_verify(asset_dir, &groth16_proof);
+    if G::CURVE == Curve::Bn254 {
+        evm_verify(asset_dir, &groth16_proof);
+    } else {
+        log::warn!("Skipping Solidity verification: no verifier contract for {:?}", G::CURVE);
+    }
 }
 
 /// Test to generate the proof.
-fn groth16_prove(asset_dir: &str, plonky2_proof: &ProofWithPublicInputs<F, C, D>) -> Groth16Proof {
+fn groth16_prove<G: Groth16Curve>(
+    asset_dir: &str,
+    plonky2_proof: &ProofWithPublicInputs<F, C, D>,
+) -> Groth16Proof {
     // Read r1cs, pk and circuit bytes from asset dir.
     let r1cs = read_file(Path::new(asset_dir).join("r1cs.bin")).unwrap();
     let pk = read_file(Path::new(asset_dir).join("pk.bin")).unwrap();
     let circuit = read_file(Path::new(asset_dir).join("circuit.bin")).unwrap();
 
     // Initialize the Groth16 prover.
-    let prover =
-        Groth16Prover::from_bytes(r1cs, pk, circuit).expect("Failed to initialize the prover");
+    let prover = Groth16Prover::<G>::from_bytes(r1cs, pk, circuit)
+        .expect("Failed to initialize the prover");
 
     // Construct the file paths to save the Groth16 and full proofs.
     let groth16_proof_path = Path::new(asset_dir).join("groth16_proof.json");
@@ -57,8 +77,9 @@ fn groth16_prove(asset_dir: &str, plonky2_proof: &ProofWithPublicInputs<F, C, D>
 }
 
 /// Test to verify the proof.
-fn groth16_verify(asset_dir: &str, proof: &Groth16Proof) {
-    let verifier = Groth16Verifier::new(asset_dir).expect("Failed to initialize the verifier");
+fn groth16_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
+    let verifier =
+        Groth16Verifier::<G>::new(asset_dir).expect("Failed to initialize the verifier");
 
     verifier.verify(proof).expect("Failed to verify the proof")
 }

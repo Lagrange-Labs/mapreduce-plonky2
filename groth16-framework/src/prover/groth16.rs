@@ -1,34 +1,32 @@
 //! The prover used to generate the Groth16 proof.
 
 use crate::{
+    curve::{Bn254, Groth16Curve},
     proof::Groth16Proof,
     utils::{deserialize_circuit_data, hex_to_u256, read_file, CIRCUIT_DATA_FILENAME},
     C,
 };
 use alloy::primitives::U256;
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use mp2_common::{proof::deserialize_proof, D, F};
 use plonky2::{
     field::types::PrimeField64,
     plonk::{circuit_data::CircuitData, proof::ProofWithPublicInputs},
 };
-use plonky2x::backend::{
-    circuit::{DefaultParameters, Groth16WrapperParameters},
-    wrapper::wrap::WrappedCircuit,
-};
+use plonky2x::backend::{circuit::DefaultParameters, wrapper::wrap::WrappedCircuit};
 use std::path::Path;
 
-/// Groth16 prover
+/// Groth16 prover over the curve `G` (BN254 by default).
 #[derive(Debug)]
-pub struct Groth16Prover {
+pub struct Groth16Prover<G: Groth16Curve = Bn254> {
     /// Wrapped circuit instance
-    wrapper: WrappedCircuit<DefaultParameters, Groth16WrapperParameters, D>,
+    wrapper: WrappedCircuit<DefaultParameters, G::WrapperParameters, D>,
 }
 
-impl Groth16Prover {
+impl<G: Groth16Curve> Groth16Prover<G> {
     pub fn new(asset_dir: &str) -> Result<Self> {
         // Initialize the Go prover.
-        gnark_utils::init_prover(asset_dir)?;
+        gnark_utils::init_prover(asset_dir, G::CURVE)?;
 
         // Read the circuit data from asset dir.
         let circuit_data = load_circuit_data(asset_dir)?;
@@ -49,7 +47,7 @@ impl Groth16Prover {
         drop(circuit);
 
         // Initialize the Go prover from bytes.
-        gnark_utils::init_prover_from_bytes(r1cs, pk)?;
+        gnark_utils::init_prover_from_bytes(r1cs, pk, G::CURVE)?;
 
         // Build the wrapped circuit.
         let wrapper = WrappedCircuit::build_from_raw_circuit(circuit_data);
@@ -61,7 +59,8 @@ impl Groth16Prover {
     /// big-endian bytes as:
     /// `groth16_proof.proofs + groth16_proof.inputs + plonky2_proof.public_inputs`.
     /// In the combined bytes, each part has number as:
-    /// - groth16_proof.proofs: 8 * U256 = 256 bytes
+    /// - groth16_proof.proofs: `G::PROOF_WORDS` * U256 (BN254: 8 = 256 bytes,
+    ///   BLS12-381: 16 = 512 bytes)
     /// - groth16_proof.inputs: 3 * U256 = 96 bytes
     /// - plonky2_proof.public_inputs: the encoded public inputs exported by user
     pub fn prove(&self, plonky2_proof: &[u8]) -> Result<Vec<u8>> {
@@ -91,7 +90,14 @@ impl Groth16Prover {
 
         // Generate the Groth16 proof.
         let groth16_proof_str = gnark_utils::prove(&verifier_data, &proof)?;
-        let groth16_proof = serde_json::from_str(&groth16_proof_str)?;
+        let groth16_proof: Groth16Proof = serde_json::from_str(&groth16_proof_str)?;
+        ensure!(
+            groth16_proof.proofs.len() == G::PROOF_WORDS,
+            "{:?} Groth16 proof has {} words, expected {}; was the prover initialized with assets of another curve?",
+            G::CURVE,
+            groth16_proof.proofs.len(),
+            G::PROOF_WORDS,
+        );
 
         Ok(groth16_proof)
     }
@@ -111,7 +117,8 @@ fn load_circuit_data(asset_dir: &str) -> Result<CircuitData<F, C, D>> {
 /// Combine the Groth16 proof and the plonky2 proof to big-endian bytes as:
 /// `groth16_proof.proofs + groth16_proof.inputs + plonky2_proof.public_inputs`.
 /// In the combined bytes, each part has number as:
-/// - groth16_proof.proofs: 8 * U256 = 256 bytes
+/// - groth16_proof.proofs: 8 * U256 = 256 bytes for BN254, 16 * U256 = 512 bytes
+///   for BLS12-381
 /// - groth16_proof.inputs: 3 * U256 = 96 bytes
 /// - plonky2_proof.public_inputs: the encoded public inputs exported by user,
 ///   all fields must be in range of Uint32, it's restricted by `sha256` (in plonky2x).
