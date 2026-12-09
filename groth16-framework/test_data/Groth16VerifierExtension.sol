@@ -54,9 +54,13 @@ contract Groth16VerifierExtension is Verifier {
     // Maximum number of the placeholders
     uint32 constant MAX_NUM_PLACEHOLDERS = 5;
 
-    // The start uint256 offset of the public inputs in calldata.
-    // groth16_proof_number (8) + groth16_input_number (3)
-    uint32 constant PI_OFFSET = 11;
+    // Number of Groth16 public inputs: circuit digest, input hash, output hash.
+    uint32 constant GROTH16_INPUT_WORDS = 3;
+
+    // The start uint256 offset of the public inputs in calldata:
+    // groth16_proof_number (GROTH16_PROOF_WORDS, defined by the Verifier: 8 for BN254,
+    // 16 for BLS12-381) + groth16_input_number (3)
+    uint32 constant PI_OFFSET = GROTH16_PROOF_WORDS + GROTH16_INPUT_WORDS;
 
     // These values are aligned and each is an uint256.
     // Block hash uint256 position in the public inputs
@@ -66,11 +70,13 @@ contract Groth16VerifierExtension is Verifier {
     // Placeholder values uint256 position
     uint32 constant PLACEHOLDER_VALUES_POS = COMPUTATIONAL_HASH_POS + 1;
     // Result values uint256 position
-    uint32 constant RESULT_VALUES_POS = PLACEHOLDER_VALUES_POS + MAX_NUM_PLACEHOLDERS;
+    uint32 constant RESULT_VALUES_POS =
+        PLACEHOLDER_VALUES_POS + MAX_NUM_PLACEHOLDERS;
 
     // The remaining items of public inputs are saved in one uint256.
     // The uint256 offset of the last uint256 of public inputs in calldata.
-    uint32 constant PI_REM_OFFSET = PI_OFFSET + RESULT_VALUES_POS + MAX_NUM_OUTPUTS * MAX_NUM_ITEMS_PER_OUTPUT;
+    uint32 constant PI_REM_OFFSET = PI_OFFSET + RESULT_VALUES_POS
+        + MAX_NUM_OUTPUTS * MAX_NUM_ITEMS_PER_OUTPUT;
     // Placeholder number uint32 position in the last uint256
     uint32 constant REM_NUM_PLACEHOLDERS_POS = 0;
     // Result number uint32 position
@@ -85,10 +91,11 @@ contract Groth16VerifierExtension is Verifier {
     uint32 constant REM_QUERY_OFFSET_POS = 5;
 
     // The total byte length of public inputs
-    uint32 constant PI_LEN = 32 * (PI_REM_OFFSET - PI_OFFSET) + (REM_QUERY_OFFSET_POS + 1) * 4;
+    uint32 constant PI_LEN =
+        32 * (PI_REM_OFFSET - PI_OFFSET) + (REM_QUERY_OFFSET_POS + 1) * 4;
 
     // The processQuery function does the followings:
-    // 1. Parse the Groth16 proofs (8 uint256) and inputs (3 uint256) from the `data`
+    // 1. Parse the Groth16 proofs (GROTH16_PROOF_WORDS uint256) and inputs (3 uint256) from the `data`
     //    argument, and call `verifyProof` function for Groth16 verification.
     // 2. Calculate sha256 on the public inputs, and set the top 3 bits of this hash to 0.
     //    Then ensure this hash value equals to the last Groth16 input (groth16_inputs[2]).
@@ -114,19 +121,27 @@ contract Groth16VerifierExtension is Verifier {
     }
 
     // Parse the Groth16 proofs and inputs, do verification, and returns the Groth16 inputs.
-    function verifyGroth16Proof(bytes32[] calldata data) internal view virtual returns (uint256[3] memory) {
-        uint256[8] memory proofs;
-        uint256[3] memory inputs;
+    function verifyGroth16Proof(bytes32[] calldata data)
+        internal
+        view
+        virtual
+        returns (uint256[3] memory)
+    {
+        uint256[GROTH16_PROOF_WORDS] memory proofs;
+        uint256[GROTH16_INPUT_WORDS] memory inputs;
 
-        for (uint32 i = 0; i < 8; ++i) {
+        for (uint32 i = 0; i < GROTH16_PROOF_WORDS; ++i) {
             proofs[i] = uint256(data[i]);
         }
-        for (uint32 i = 0; i < 3; ++i) {
-            inputs[i] = uint256(data[i + 8]);
+        for (uint32 i = 0; i < GROTH16_INPUT_WORDS; ++i) {
+            inputs[i] = uint256(data[i + GROTH16_PROOF_WORDS]);
         }
 
         // Ensure the sha256 hash equals to the last Groth16 input.
-        require(inputs[0] == uint256(CIRCUIT_DIGEST), "The first Groth16 input must be equal to the circuit digest");
+        require(
+            inputs[0] == uint256(CIRCUIT_DIGEST),
+            "The first Groth16 input must be equal to the circuit digest"
+        );
 
         // Verify the Groth16 proof.
         this.verifyProof(proofs, inputs);
@@ -135,7 +150,10 @@ contract Groth16VerifierExtension is Verifier {
     }
 
     // Compute sha256 on the public inputs, and ensure it equals to the last Groth16 input.
-    function verifyPublicInputs(bytes32[] calldata data, uint256[3] memory groth16Inputs) internal pure virtual {
+    function verifyPublicInputs(
+        bytes32[] calldata data,
+        uint256[3] memory groth16Inputs
+    ) internal pure virtual {
         // Parse the public inputs from calldata.
         bytes memory pi = parsePublicInputs(data);
 
@@ -146,12 +164,17 @@ contract Groth16VerifierExtension is Verifier {
 
         // Require the sha256 equals to the last Groth16 input.
         require(
-            hash == groth16Inputs[2], "The sha256 hash of public inputs must be equal to the last of the Groth16 inputs"
+            hash == groth16Inputs[2],
+            "The sha256 hash of public inputs must be equal to the last of the Groth16 inputs"
         );
     }
 
     // Parse the public inputs from calldata.
-    function parsePublicInputs(bytes32[] calldata data) internal pure returns (bytes memory) {
+    function parsePublicInputs(bytes32[] calldata data)
+        internal
+        pure
+        returns (bytes memory)
+    {
         bytes memory pi = new bytes(PI_LEN);
 
         // The calldata is encoded as Bytes32.
@@ -184,10 +207,17 @@ contract Groth16VerifierExtension is Verifier {
         bytes32 blockHash = convertToBlockHash(data[PI_OFFSET + BLOCK_HASH_POS]);
         verifyBlockHash(blockHash, query.blockHash);
         bytes32 computationalHash = data[PI_OFFSET + COMPUTATIONAL_HASH_POS];
-        require(computationalHash == query.computationalHash, "Computational hash must equal as expected.");
+        require(
+            computationalHash == query.computationalHash,
+            "Computational hash must equal as expected."
+        );
 
-        uint32 numPlaceholders = uint32(bytes4(rem << (REM_NUM_PLACEHOLDERS_POS * 32)));
-        require(numPlaceholders <= MAX_NUM_PLACEHOLDERS, "Placeholder number cannot overflow.");
+        uint32 numPlaceholders =
+            uint32(bytes4(rem << (REM_NUM_PLACEHOLDERS_POS * 32)));
+        require(
+            numPlaceholders <= MAX_NUM_PLACEHOLDERS,
+            "Placeholder number cannot overflow."
+        );
         require(
             // The first two placeholders are minimum and maximum block numbers.
             numPlaceholders == query.userPlaceholders.length + 2,
@@ -195,17 +225,20 @@ contract Groth16VerifierExtension is Verifier {
         );
         // Check the minimum and maximum block numbers.
         require(
-            uint256(data[PI_OFFSET + PLACEHOLDER_VALUES_POS]) == query.minBlockNumber,
+            uint256(data[PI_OFFSET + PLACEHOLDER_VALUES_POS])
+                == query.minBlockNumber,
             "The first placeholder must be the expected minimum block number."
         );
         require(
-            uint256(data[PI_OFFSET + PLACEHOLDER_VALUES_POS + 1]) == query.maxBlockNumber,
+            uint256(data[PI_OFFSET + PLACEHOLDER_VALUES_POS + 1])
+                == query.maxBlockNumber,
             "The second placeholder must be the expected maximum block number."
         );
         // Check the user placeholders.
         for (uint256 i = 0; i < numPlaceholders - 2; ++i) {
             require(
-                data[PI_OFFSET + PLACEHOLDER_VALUES_POS + 2 + i] == query.userPlaceholders[i],
+                data[PI_OFFSET + PLACEHOLDER_VALUES_POS + 2 + i]
+                    == query.userPlaceholders[i],
                 "The user placeholder must equal as expected."
             );
         }
@@ -229,8 +262,14 @@ contract Groth16VerifierExtension is Verifier {
     /// @param blockHash the blockhash computed from the proof
     /// @param expectedBlockHash the expected blockhash, retrieved from the query
     /// @dev this function is virtual to allow for different implementations in different environments
-    function verifyBlockHash(bytes32 blockHash, bytes32 expectedBlockHash) internal view virtual {
-        require(blockHash == expectedBlockHash, "Block hash must equal as expected.");
+    function verifyBlockHash(bytes32 blockHash, bytes32 expectedBlockHash)
+        internal
+        view
+        virtual
+    {
+        require(
+            blockHash == expectedBlockHash, "Block hash must equal as expected."
+        );
     }
 
     // Parse the query output from the public inputs.
@@ -243,7 +282,8 @@ contract Groth16VerifierExtension is Verifier {
         bytes32 rem = data[PI_REM_OFFSET];
 
         // Retrieve total number of the matched rows.
-        uint32 totalMatchedRows = uint32(bytes4(rem << (REM_ENTRY_COUNT_POS * 32)));
+        uint32 totalMatchedRows =
+            uint32(bytes4(rem << (REM_ENTRY_COUNT_POS * 32)));
 
         // Retrieve the current result number.
         uint32 numResults = uint32(bytes4(rem << (REM_NUM_RESULTS_POS * 32)));
@@ -255,19 +295,28 @@ contract Groth16VerifierExtension is Verifier {
         for (uint32 i = 0; i < numResults; ++i) {
             uint256[] memory columns = new uint256[](MAX_NUM_ITEMS_PER_OUTPUT);
             for (uint32 j = 0; j < MAX_NUM_ITEMS_PER_OUTPUT; ++j) {
-                columns[j] = uint256(data[offset + i * MAX_NUM_ITEMS_PER_OUTPUT + j]);
+                columns[j] =
+                    uint256(data[offset + i * MAX_NUM_ITEMS_PER_OUTPUT + j]);
             }
             rows[i] = abi.encodePacked(columns);
         }
 
-        QueryOutput memory output = QueryOutput({totalMatchedRows: totalMatchedRows, rows: rows, error: error});
+        QueryOutput memory output = QueryOutput({
+            totalMatchedRows: totalMatchedRows,
+            rows: rows,
+            error: error
+        });
 
         return output;
     }
 
     // Reverse the bytes of each Uint32 in block hash.
     // Since we pack to little-endian for each Uint32 in block hash.
-    function convertToBlockHash(bytes32 original) internal pure returns (bytes32) {
+    function convertToBlockHash(bytes32 original)
+        internal
+        pure
+        returns (bytes32)
+    {
         bytes32 result;
         for (uint256 i = 0; i < 8; ++i) {
             for (uint256 j = 0; j < 4; ++j) {
