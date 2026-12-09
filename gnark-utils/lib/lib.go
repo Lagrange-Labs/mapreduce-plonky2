@@ -98,6 +98,9 @@ func CompileAndGenerateAssets(
 	// <https://github.com/Lagrange-Labs/gnark-plonky2-verifier/pull/1>
 	os.Setenv("USE_BIT_DECOMPOSITION_RANGE_CHECK", "true")
 
+	// Bound the garbage that piles up during the setup (see setupMemoryLimit).
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(setupMemoryLimit()))
+
 	Logger.Info().Msgf("starting compiling verifier circuit over %s", curve)
 
 	// Compile the verifier circuit and generate the assets (R1CS, PK and VK).
@@ -124,6 +127,23 @@ func CompileAndGenerateAssets(
 	releaseMemory("after saving the Groth16 assets")
 
 	return nil
+}
+
+// defaultSetupMemoryLimit is the soft Go memory limit applied during the Groth16 setup.
+// Measured on the BLS12-381 query circuit (gen-params --only-groth16): the process peak went
+// from 89.3 GiB to 72.4 GiB with 40 GiB, for ~1.4% more time. The live heap of the setup is
+// above this value, so a lower limit would mostly make the GC run continuously.
+const defaultSetupMemoryLimit = 40 << 30
+
+// setupMemoryLimit returns the soft memory limit to use during the Groth16 setup: the one set
+// with the GOMEMLIMIT environment variable if any (the Go runtime already applies it), else
+// defaultSetupMemoryLimit.
+func setupMemoryLimit() int64 {
+	if _, ok := os.LookupEnv("GOMEMLIMIT"); ok {
+		// A negative value only reads the current limit.
+		return debug.SetMemoryLimit(-1)
+	}
+	return defaultSetupMemoryLimit
 }
 
 // releaseMemory runs the garbage collector and returns freed memory to the OS. The Go GC
