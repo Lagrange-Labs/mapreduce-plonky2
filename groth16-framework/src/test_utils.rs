@@ -19,22 +19,24 @@ pub fn test_groth16_proving_and_verification(asset_dir: &str, plonky2_proof: &[u
 
 /// Test Groth16 proving, verification and Solidity verification over the curve `G`.
 /// Solidity verification only runs in-process for BN254 (see the note below).
+///
+/// The prover loads `r1cs.bin`, `pk.bin` and `circuit.bin` with `Groth16Prover::new`, which
+/// streams them from the asset dir, as lgn-provers does.
 pub fn test_groth16_proving_and_verification_for<G: Groth16Curve>(
     asset_dir: &str,
     plonky2_proof: &[u8],
 ) {
-    prove_and_verify::<G>(asset_dir, plonky2_proof, false)
+    prove_and_verify::<G>(asset_dir, plonky2_proof, true)
 }
 
-/// Same as `test_groth16_proving_and_verification_for`, but the prover loads `r1cs.bin`,
-/// `pk.bin` and `circuit.bin` with `Groth16Prover::new`, which streams them from the asset
-/// dir. `Groth16Prover::from_bytes` holds the raw bytes, their base64 copies and the decoded
-/// keys at once, which for BLS12-381 (pk.bin ~26 GB) does not fit in 125 GB of RAM.
-pub fn test_groth16_proving_and_verification_from_files_for<G: Groth16Curve>(
+/// Same as `test_groth16_proving_and_verification_for`, but the prover is built with
+/// `Groth16Prover::from_bytes`, which holds the raw bytes, their Base64 copies and the decoded
+/// keys at once: ~4-5x the key size in memory (too much for BLS12-381's ~26 GB pk.bin).
+pub fn test_groth16_proving_and_verification_from_bytes_for<G: Groth16Curve>(
     asset_dir: &str,
     plonky2_proof: &[u8],
 ) {
-    prove_and_verify::<G>(asset_dir, plonky2_proof, true)
+    prove_and_verify::<G>(asset_dir, plonky2_proof, false)
 }
 
 fn prove_and_verify<G: Groth16Curve>(asset_dir: &str, plonky2_proof: &[u8], from_files: bool) {

@@ -191,7 +191,7 @@ mod tests {
         }
 
         let (_, proof) = plonky2_build_and_prove();
-        crate::test_utils::test_groth16_proving_and_verification_from_files_for::<Bls12381>(
+        crate::test_utils::test_groth16_proving_and_verification_for::<Bls12381>(
             &asset_dir, &proof,
         );
     }
