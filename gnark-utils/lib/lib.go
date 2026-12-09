@@ -26,6 +26,8 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"time"
 	"unsafe"
@@ -116,7 +118,23 @@ func CompileAndGenerateAssets(
 
 	Logger.Info().Msg("successfully compiled verifier circuit")
 
+	// The keys are on disk and unreferenced: give their memory back to the OS rather than
+	// keeping it in the Go heap for the rest of the (Rust) process.
+	r1cs, pk, vk = nil, nil, nil
+	releaseMemory("after saving the Groth16 assets")
+
 	return nil
+}
+
+// releaseMemory runs the garbage collector and returns freed memory to the OS. The Go GC
+// otherwise lets the heap grow to ~2x the live data (GOGC=100) and keeps freed pages, which
+// for the multi-GB Groth16 objects inflates the process' peak memory.
+func releaseMemory(when string) {
+	debug.FreeOSMemory()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	Logger.Info().Msgf("Go heap %s: %.1f GiB in use, %.1f GiB held from the OS",
+		when, float64(stats.HeapInuse)/(1<<30), float64(stats.HeapSys-stats.HeapReleased)/(1<<30))
 }
 
 //export InitProver
@@ -313,6 +331,9 @@ func CompileVerifierCircuit(
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "compile verifier circuit")
 	}
+	// The circuit builder's intermediate state is garbage now; return it to the OS before
+	// the setup, which needs the most memory.
+	releaseMemory("after compiling the verifier circuit")
 
 	Logger.Info().Msg("running circuit setup")
 	start := time.Now()
