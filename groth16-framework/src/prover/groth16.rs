@@ -9,10 +9,7 @@ use crate::{
 use alloy::primitives::U256;
 use anyhow::{ensure, Result};
 use mp2_common::{proof::deserialize_proof, D, F};
-use plonky2::{
-    field::types::PrimeField64,
-    plonk::{circuit_data::CircuitData, proof::ProofWithPublicInputs},
-};
+use plonky2::{field::types::PrimeField64, plonk::proof::ProofWithPublicInputs};
 use plonky2x::backend::{circuit::DefaultParameters, wrapper::wrap::WrappedCircuit};
 use std::path::Path;
 
@@ -24,12 +21,33 @@ pub struct Groth16Prover<G: Groth16Curve = Bn254> {
 }
 
 impl<G: Groth16Curve> Groth16Prover<G> {
+    /// Initialize the Groth16 prover from the asset dir, which must include
+    /// `circuit.bin`, `r1cs.bin` and `pk.bin`.
     pub fn new(asset_dir: &str) -> Result<Self> {
-        // Initialize the Go prover.
-        gnark_utils::init_prover(asset_dir, G::CURVE)?;
+        let dir = Path::new(asset_dir);
+        Self::from_files(
+            dir.join("r1cs.bin"),
+            dir.join("pk.bin"),
+            dir.join(CIRCUIT_DATA_FILENAME),
+        )
+    }
 
-        // Read the circuit data from asset dir.
-        let circuit_data = load_circuit_data(asset_dir)?;
+    /// Initialize the Groth16 prover from asset files at any paths.
+    ///
+    /// The R1CS and proving key are streamed from disk by the Go prover, so
+    /// only the parsed keys are held in memory, once. Prefer this to
+    /// `from_bytes`, which needs the raw bytes, their Base64 copies and the
+    /// decoded keys in memory at once (too much for BLS12-381's ~26 GB pk).
+    pub fn from_files(
+        r1cs_path: impl AsRef<Path>,
+        pk_path: impl AsRef<Path>,
+        circuit_path: impl AsRef<Path>,
+    ) -> Result<Self> {
+        // Read the circuit data (small: the plonky2 circuit to wrap).
+        let circuit_data = deserialize_circuit_data(&read_file(circuit_path)?)?;
+
+        // Initialize the Go prover from the key files.
+        gnark_utils::init_prover_from_files(r1cs_path, pk_path, G::CURVE)?;
 
         // Build the wrapped circuit.
         let wrapper = WrappedCircuit::build_from_raw_circuit(circuit_data);
@@ -38,6 +56,9 @@ impl<G: Groth16Curve> Groth16Prover<G> {
     }
 
     /// Initialize the Groth16 prover from bytes.
+    ///
+    /// Memory: holds the raw bytes, their Base64 copies and the decoded keys at
+    /// once; prefer `from_files` for large keys.
     pub fn from_bytes(r1cs: Vec<u8>, pk: Vec<u8>, circuit: Vec<u8>) -> Result<Self> {
         // Deserialize the circuit data.
         let circuit_data = deserialize_circuit_data(&circuit)?;
@@ -101,17 +122,6 @@ impl<G: Groth16Curve> Groth16Prover<G> {
 
         Ok(groth16_proof)
     }
-}
-
-/// Read the circuit data from file `circuit.bin` in the asset dir. This is
-/// the circuit data of the final wrapped proof.
-fn load_circuit_data(asset_dir: &str) -> Result<CircuitData<F, C, D>> {
-    // Read from file.
-    let file_path = Path::new(asset_dir).join(CIRCUIT_DATA_FILENAME);
-    let bytes = read_file(file_path)?;
-
-    // Deserialize the circuit data.
-    deserialize_circuit_data(&bytes)
 }
 
 /// Combine the Groth16 proof and the plonky2 proof to big-endian bytes as:

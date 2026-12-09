@@ -58,7 +58,10 @@ fn prove_and_verify<G: Groth16Curve>(asset_dir: &str, plonky2_proof: &[u8], from
     } else {
         // revm 3.5 predates EIP-2537; the BLS12-381 contract is tested with forge in
         // gnark-utils (lib/solidity_bls12381_test.go).
-        log::warn!("Skipping in-process Solidity verification for {:?}", G::CURVE);
+        log::warn!(
+            "Skipping in-process Solidity verification for {:?}",
+            G::CURVE
+        );
     }
 }
 
@@ -98,8 +101,7 @@ fn groth16_prove<G: Groth16Curve>(
 
 /// Test to verify the proof.
 fn groth16_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
-    let verifier =
-        Groth16Verifier::<G>::new(asset_dir).expect("Failed to initialize the verifier");
+    let verifier = Groth16Verifier::<G>::new(asset_dir).expect("Failed to initialize the verifier");
 
     verifier.verify(proof).expect("Failed to verify the proof")
 }

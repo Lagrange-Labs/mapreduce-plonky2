@@ -8,7 +8,7 @@ mod verify;
 
 pub use compile::compile_and_generate_assets;
 pub use curve::Curve;
-pub use prove::{init_prover, init_prover_from_bytes, prove};
+pub use prove::{init_prover, init_prover_from_bytes, init_prover_from_files, prove};
 pub use verify::{init_verifier, verify};
 
 mod go {
@@ -29,6 +29,14 @@ mod go {
         /// Initialize the prover. The asset dir must include `r1cs.bin` and
         /// `pk.bin`, generated over `curve`.
         pub fn InitProver(asset_dir: *const c_char, curve: *const c_char) -> *const c_char;
+
+        /// Initialize the prover by streaming the R1CS and proving key,
+        /// generated over `curve`, from the given files.
+        pub fn InitProverFromFiles(
+            r1cs_path: *const c_char,
+            pk_path: *const c_char,
+            curve: *const c_char,
+        ) -> *const c_char;
 
         /// Initialize the prover from bytes. Both `r1cs` and `pk` bytes are
         /// encoded into Base64 and were generated over `curve`.

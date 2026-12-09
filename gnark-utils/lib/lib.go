@@ -121,21 +121,46 @@ func CompileAndGenerateAssets(
 
 //export InitProver
 func InitProver(assetDirStr *C.char, curveStr *C.char) *C.char {
-	os.Setenv("USE_BIT_DECOMPOSITION_RANGE_CHECK", "true")
+	assetDir := C.GoString(assetDirStr)
+	return cResult(initProverFromFiles(assetDir+"/r1cs.bin", assetDir+"/pk.bin", C.GoString(curveStr)))
+}
 
-	curve, err := ParseCurve(C.GoString(curveStr))
+// InitProverFromFiles initializes the prover by streaming the R1CS and proving key from the
+// given files. Only the parsed keys are kept in memory, in Go; nothing is copied through
+// Rust. Prefer it to InitProverFromBytes, which needs the raw bytes, their Base64 copies
+// and the decoded keys in memory at once.
+//
+//export InitProverFromFiles
+func InitProverFromFiles(r1csPath *C.char, pkPath *C.char, curveStr *C.char) *C.char {
+	return cResult(initProverFromFiles(C.GoString(r1csPath), C.GoString(pkPath), C.GoString(curveStr)))
+}
+
+// cResult converts a Go error to the FFI convention: nil on success, an error string
+// (freed by the caller with FreeString) otherwise.
+func cResult(err error) *C.char {
 	if err != nil {
 		return C.CString(err.Error())
 	}
-	assetDir := C.GoString(assetDirStr)
-	R1CS, err = LoadCircuitFromFile(assetDir, curve)
+	return nil
+}
+
+func initProverFromFiles(r1csPath, pkPath, curveName string) error {
+	os.Setenv("USE_BIT_DECOMPOSITION_RANGE_CHECK", "true")
+
+	curve, err := ParseCurve(curveName)
 	if err != nil {
-		return C.CString(fmt.Sprintf("failed to load verifier circuit: %v", err))
+		return err
 	}
-	PK, err = LoadProvingKeyFromFile(assetDir, curve)
+	r1cs, err := LoadCircuitFromPath(r1csPath, curve)
 	if err != nil {
-		return C.CString(fmt.Sprintf("failed to load proving key: %v", err))
+		return fmt.Errorf("failed to load verifier circuit: %w", err)
 	}
+	pk, err := LoadProvingKeyFromPath(pkPath, curve)
+	if err != nil {
+		return fmt.Errorf("failed to load proving key: %w", err)
+	}
+	// Only replace the prover's keys once both loaded.
+	R1CS, PK = r1cs, pk
 
 	return nil
 }
@@ -382,18 +407,25 @@ func LoadCircuitFromBytes(r1csBytes []byte, curve ecc.ID) (constraint.Constraint
 	return r1cs, nil
 }
 
+// fileReadBufferSize is the read buffer used to stream the (multi-GB) asset files.
+const fileReadBufferSize = 1 << 20
+
 func LoadCircuitFromFile(assetDir string, curve ecc.ID) (constraint.ConstraintSystem, error) {
+	return LoadCircuitFromPath(assetDir+"/r1cs.bin", curve)
+}
+
+// LoadCircuitFromPath streams the R1CS from `path`.
+func LoadCircuitFromPath(path string, curve ecc.ID) (constraint.ConstraintSystem, error) {
 	r1cs := groth16.NewCS(curve)
-	f, err := os.Open(assetDir + "/r1cs.bin")
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, errors.Wrap(err, "open r1cs file")
 	}
-	r1csReader := bufio.NewReader(f)
-	_, err = r1cs.ReadFrom(r1csReader)
+	defer f.Close()
+	_, err = r1cs.ReadFrom(bufio.NewReaderSize(f, fileReadBufferSize))
 	if err != nil {
-		return nil, errors.Wrap(err, "read r1cs file")
+		return nil, errors.Wrapf(err, "read r1cs file %s", path)
 	}
-	f.Close()
 
 	return r1cs, nil
 }
@@ -410,17 +442,21 @@ func LoadProvingKeyFromBytes(pkBytes []byte, curve ecc.ID) (groth16.ProvingKey, 
 }
 
 func LoadProvingKeyFromFile(assetDir string, curve ecc.ID) (groth16.ProvingKey, error) {
+	return LoadProvingKeyFromPath(assetDir+"/pk.bin", curve)
+}
+
+// LoadProvingKeyFromPath streams the proving key from `path`.
+func LoadProvingKeyFromPath(path string, curve ecc.ID) (groth16.ProvingKey, error) {
 	pk := groth16.NewProvingKey(curve)
-	f, err := os.Open(assetDir + "/pk.bin")
+	f, err := os.Open(path)
 	if err != nil {
 		return pk, errors.Wrap(err, "open pk file")
 	}
-	pkReader := bufio.NewReader(f)
-	_, err = pk.ReadFrom(pkReader)
+	defer f.Close()
+	_, err = pk.ReadFrom(bufio.NewReaderSize(f, fileReadBufferSize))
 	if err != nil {
-		return pk, errors.Wrap(err, "read pk file")
+		return pk, errors.Wrapf(err, "read pk file %s", path)
 	}
-	f.Close()
 
 	return pk, nil
 }
