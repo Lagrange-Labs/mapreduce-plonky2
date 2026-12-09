@@ -99,6 +99,19 @@ func TestInitProverFromFilesErrors(t *testing.T) {
 	if err := initProverFromFiles(r1csPath, pkPath, "bls12-377"); err == nil {
 		t.Fatal("unsupported curve accepted")
 	}
+
+	// UnsafeReadFrom skips point checks, not decoding: a truncated key must still fail.
+	raw, err := os.ReadFile(pkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	truncated := filepath.Join(dir, "truncated-pk.bin")
+	if err := os.WriteFile(truncated, raw[:len(raw)/2], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := initProverFromFiles(r1csPath, truncated, "bls12_381"); err == nil {
+		t.Fatal("truncated pk.bin loaded")
+	}
 	if R1CS != r1csBefore || PK != pkBefore {
 		t.Fatal("a failed load replaced the prover keys")
 	}

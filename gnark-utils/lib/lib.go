@@ -151,14 +151,18 @@ func initProverFromFiles(r1csPath, pkPath, curveName string) error {
 	if err != nil {
 		return err
 	}
+	start := time.Now()
 	r1cs, err := LoadCircuitFromPath(r1csPath, curve)
 	if err != nil {
 		return fmt.Errorf("failed to load verifier circuit: %w", err)
 	}
+	Logger.Info().Msgf("loaded %s R1CS from %s in %s", curve, r1csPath, time.Since(start))
+	start = time.Now()
 	pk, err := LoadProvingKeyFromPath(pkPath, curve)
 	if err != nil {
 		return fmt.Errorf("failed to load proving key: %w", err)
 	}
+	Logger.Info().Msgf("loaded %s proving key from %s in %s (no point checks: the file must be checksummed)", curve, pkPath, time.Since(start))
 	// Only replace the prover's keys once both loaded.
 	R1CS, PK = r1cs, pk
 
@@ -446,6 +450,12 @@ func LoadProvingKeyFromFile(assetDir string, curve ecc.ID) (groth16.ProvingKey, 
 }
 
 // LoadProvingKeyFromPath streams the proving key from `path`.
+//
+// It uses UnsafeReadFrom, which skips the on-curve and subgroup checks of every point (tens
+// of millions of them for the wrapper circuit). This trusts the file: callers must have
+// verified its integrity, as lgn-provers does with a blake3 checksum of every asset file
+// before loading it. A key with invalid points does not threaten soundness (the verifier
+// checks the proof), but would make proving fail or produce invalid proofs.
 func LoadProvingKeyFromPath(path string, curve ecc.ID) (groth16.ProvingKey, error) {
 	pk := groth16.NewProvingKey(curve)
 	f, err := os.Open(path)
@@ -453,7 +463,7 @@ func LoadProvingKeyFromPath(path string, curve ecc.ID) (groth16.ProvingKey, erro
 		return pk, errors.Wrap(err, "open pk file")
 	}
 	defer f.Close()
-	_, err = pk.ReadFrom(bufio.NewReaderSize(f, fileReadBufferSize))
+	_, err = pk.UnsafeReadFrom(bufio.NewReaderSize(f, fileReadBufferSize))
 	if err != nil {
 		return pk, errors.Wrapf(err, "read pk file %s", path)
 	}
