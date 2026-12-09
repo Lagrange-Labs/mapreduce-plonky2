@@ -2,12 +2,12 @@
 //! TODO: may move this code and the simple unit test of `lib.rs` to `tests/common`.
 
 use crate::{
-    curve::{Bn254, Curve, Groth16Curve},
+    curve::{Bn254, Groth16Curve},
     prover::groth16::combine_proofs,
     utils::{hex_to_u256, read_file, write_file},
     EVMVerifier, Groth16Proof, Groth16Prover, Groth16Verifier, C,
 };
-use alloy::{contract::Interface, dyn_abi::DynSolValue, json_abi::JsonAbi};
+use alloy::{contract::Interface, dyn_abi::DynSolValue, json_abi::JsonAbi, primitives::U256};
 use mp2_common::{proof::deserialize_proof, D, F};
 use plonky2::plonk::proof::ProofWithPublicInputs;
 use std::path::Path;
@@ -54,17 +54,8 @@ fn prove_and_verify<G: Groth16Curve>(asset_dir: &str, plonky2_proof: &[u8], from
     // Verify the proof off-chain.
     groth16_verify::<G>(asset_dir, &groth16_proof);
 
-    // Verify the proof on-chain.
-    if G::CURVE == Curve::Bn254 {
-        evm_verify(asset_dir, &groth16_proof);
-    } else {
-        // revm 3.5 predates EIP-2537; the BLS12-381 contract is tested with forge in
-        // gnark-utils (lib/solidity_bls12381_test.go).
-        log::warn!(
-            "Skipping in-process Solidity verification for {:?}",
-            G::CURVE
-        );
-    }
+    // Verify the proof on-chain (in-process Prague EVM).
+    evm_verify::<G>(asset_dir, &groth16_proof);
 }
 
 /// Test to generate the proof.
@@ -108,34 +99,49 @@ fn groth16_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
     verifier.verify(proof).expect("Failed to verify the proof")
 }
 
-/// Test the Solidity verification.
-fn evm_verify(asset_dir: &str, proof: &Groth16Proof) {
+/// Test the Solidity verification: the proof verifies, and the same proof with a tampered
+/// public input is rejected. `verifyProof` takes `G::PROOF_WORDS` proof words (8 for BN254,
+/// 16 for BLS12-381).
+fn evm_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
     let solidity_file_path = Path::new(asset_dir)
         .join("Verifier.sol")
         .to_string_lossy()
         .to_string();
 
     // Build the contract interface for encoding the arguments of verification function.
-    let abi = JsonAbi::parse([
-        "function verifyProof(uint256[8] calldata proof, uint256[3] calldata input)",
-    ])
-    .unwrap();
+    let signature = format!(
+        "function verifyProof(uint256[{}] calldata proof, uint256[3] calldata input)",
+        G::PROOF_WORDS
+    );
+    let abi = JsonAbi::parse([signature.as_str()]).unwrap();
     let contract = Interface::new(abi);
 
-    let input = [&proof.proofs, &proof.inputs].map(|s| {
-        DynSolValue::FixedArray(
-            s.iter()
-                .map(|s| DynSolValue::Uint(hex_to_u256(s).unwrap(), 256))
-                .collect(),
-        )
-    });
-    let calldata = contract
-        .encode_input("verifyProof", &input)
-        .expect("Failed to encode the inputs of Solidity contract function verifyProof");
+    let encode = |inputs: &[String]| {
+        let input = [&proof.proofs[..], inputs].map(|s| {
+            DynSolValue::FixedArray(
+                s.iter()
+                    .map(|s| DynSolValue::Uint(hex_to_u256(s).unwrap(), 256))
+                    .collect(),
+            )
+        });
+        contract
+            .encode_input("verifyProof", &input)
+            .expect("Failed to encode the inputs of Solidity contract function verifyProof")
+    };
 
     let verifier =
         EVMVerifier::new(&solidity_file_path).expect("Failed to initialize the EVM verifier");
 
-    let verified = verifier.verify(calldata);
-    assert!(verified.is_ok());
+    let (gas_used, _) = verifier
+        .verify(encode(&proof.inputs))
+        .expect("Solidity verification of a valid proof failed");
+    log::info!("{:?} Solidity verification gas used: {gas_used}", G::CURVE);
+
+    // The input hash (inputs[1]) is below 2^253, so adding one stays in the field.
+    let mut tampered = proof.inputs.clone();
+    tampered[1] = format!("{:#x}", hex_to_u256(&tampered[1]).unwrap() + U256::from(1));
+    assert!(
+        verifier.verify(encode(&tampered)).is_err(),
+        "Solidity verification accepted a proof for the wrong public inputs"
+    );
 }
