@@ -1781,7 +1781,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c"
 dependencies = [
  "lazy_static",
- "windows-sys 0.48.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1790,7 +1790,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fde0e0ec90c9dfb3b4b1a0891a7dcd0e2bffde2f7efed5fe7c9bb00e5bfb915e"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5094,7 +5094,7 @@ source = "git+https://github.com/Lagrange-Labs/plonky2?branch=upstream#22c42f643
 [[package]]
 name = "plonky2x"
 version = "0.1.0"
-source = "git+https://github.com/Lagrange-Labs/succinctx?branch=fix-build#8580a6f3b205e9e898fdc6b4ac84b36a91ab2bfe"
+source = "git+https://github.com/Lagrange-Labs/succinctx?branch=feat%2Fbls12-381-groth16#90908b86bed3ea7611fff44e94d554530a776b96"
 dependencies = [
  "anyhow",
  "array-macro",
@@ -5136,7 +5136,7 @@ dependencies = [
 [[package]]
 name = "plonky2x-derive"
 version = "0.1.0"
-source = "git+https://github.com/Lagrange-Labs/succinctx?branch=fix-build#8580a6f3b205e9e898fdc6b4ac84b36a91ab2bfe"
+source = "git+https://github.com/Lagrange-Labs/succinctx?branch=feat%2Fbls12-381-groth16#90908b86bed3ea7611fff44e94d554530a776b96"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7982,7 +7982,7 @@ version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf221c93e13a30d793f7645a0e7762c55d169dbb0a49671918a2319d289b10bb"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
