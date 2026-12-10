@@ -203,8 +203,29 @@ func initProverFromFiles(r1csPath, pkPath, curveName string) error {
 	Logger.Info().Msgf("loaded %s proving key from %s in %s (no point checks: the file must be checksummed)", curve, pkPath, time.Since(start))
 	// Only replace the prover's keys once both loaded.
 	R1CS, PK = r1cs, pk
+	setProverGCPercent()
 
 	return nil
+}
+
+// defaultProverGCPercent is the Go GC percentage used once the prover's keys are loaded.
+// The keys are most of the live heap (38-47 GB for the BLS12-381 query circuit), so with the
+// default GOGC=100 the heap may grow to ~2x that between collections. Next to the worker's
+// ~50 GB of Rust-side parameters, a large BLS12-381 worker was OOM-killed on a 125 GB host
+// after 3-4 back-to-back proofs (RSS 95, 105, 112, then over 123 GB). With 20 it held at
+// at most 111 GB over 10 back-to-back proofs, with the same proving time (~32 s) and
+// negligible GC time.
+// A memory limit does not fit here: the right value depends on the Rust side's memory.
+const defaultProverGCPercent = 20
+
+// setProverGCPercent applies defaultProverGCPercent, unless the GOGC environment variable is set
+// (the Go runtime already applies it).
+func setProverGCPercent() {
+	if _, ok := os.LookupEnv("GOGC"); ok {
+		return
+	}
+	debug.SetGCPercent(defaultProverGCPercent)
+	Logger.Info().Msgf("Go GC percentage set to %d for proving (override with GOGC)", defaultProverGCPercent)
 }
 
 //export InitProverFromBytes
@@ -234,6 +255,7 @@ func InitProverFromBytes(base64R1CS *C.char, base64PK *C.char, curveStr *C.char)
 	if err != nil {
 		return C.CString(fmt.Sprintf("failed to load proving key: %v", err))
 	}
+	setProverGCPercent()
 
 	return nil
 }
