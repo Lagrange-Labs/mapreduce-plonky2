@@ -212,7 +212,7 @@ func initProverFromFiles(r1csPath, pkPath, curveName string) error {
 // The keys are most of the live heap (38-47 GB for the BLS12-381 query circuit), so with the
 // default GOGC=100 the heap may grow to ~2x that between collections. Next to the worker's
 // ~50 GB of Rust-side parameters, a large BLS12-381 worker was OOM-killed on a 125 GB host
-// after 3-4 back-to-back proofs (RSS 95, 105, 112, then over 123 GB). With 20 it held at
+// after 3-4 back-to-back proofs (RSS 95, 105, 112, then over 123 GB). With 20 it peaked
 // at most 111 GB over 10 back-to-back proofs, with the same proving time (~32 s) and
 // negligible GC time.
 // A memory limit does not fit here: the right value depends on the Rust side's memory.
