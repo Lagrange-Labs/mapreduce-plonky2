@@ -5094,6 +5094,7 @@ source = "git+https://github.com/Lagrange-Labs/plonky2?branch=upstream#22c42f643
 [[package]]
 name = "plonky2x"
 version = "0.1.0"
+source = "git+https://github.com/Lagrange-Labs/succinctx?branch=fix-build#8580a6f3b205e9e898fdc6b4ac84b36a91ab2bfe"
 dependencies = [
  "anyhow",
  "array-macro",
@@ -5135,6 +5136,7 @@ dependencies = [
 [[package]]
 name = "plonky2x-derive"
 version = "0.1.0"
+source = "git+https://github.com/Lagrange-Labs/succinctx?branch=fix-build#8580a6f3b205e9e898fdc6b4ac84b36a91ab2bfe"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8514,15 +8516,3 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
-
-[[patch.unused]]
-name = "lgn-auth"
-version = "1.1.2"
-
-[[patch.unused]]
-name = "lgn-messages"
-version = "2.0.1"
-
-[[patch.unused]]
-name = "lgn-provers"
-version = "2.0.1"
