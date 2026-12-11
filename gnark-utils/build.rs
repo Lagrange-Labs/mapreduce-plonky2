@@ -13,7 +13,9 @@ fn main() {
         .files(
             glob::glob("./lib/*.go")
                 .unwrap()
-                .map(|p| p.unwrap().to_string_lossy().to_string()),
+                .map(|p| p.unwrap().to_string_lossy().to_string())
+                // `go build` rejects test files passed explicitly.
+                .filter(|p| !p.ends_with("_test.go")),
         )
         .try_compile(lib_name)
     {

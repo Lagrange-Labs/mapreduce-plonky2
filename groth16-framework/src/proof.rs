@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Groth16 proof
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Groth16Proof {
-    /// The proofs item is an array of [U256; 8], which should be passed to the
-    /// `verifyProof` function of the Solidity verifier contract.
+    /// The proof as 32-byte words for the `verifyProof` function of the
+    /// Solidity verifier contract: [U256; 8] for BN254 (EIP-197 encoding),
+    /// [U256; 16] for BLS12-381 (EIP-2537 encoding). See `Groth16Curve::PROOF_WORDS`.
     pub proofs: Vec<String>,
     /// The inputs item is an array of [U256; 3], which should be passed to the
     /// `verifyProof` function of the Solidity verifier contract.

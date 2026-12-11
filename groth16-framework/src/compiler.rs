@@ -1,6 +1,7 @@
 //! Compile the circuit data and generate the asset files
 
 use crate::{
+    curve::{Bn254, Groth16Curve},
     utils::{
         serialize_circuit_data, write_file, CIRCUIT_DATA_FILENAME, SOLIDITY_VERIFIER_FILENAME,
     },
@@ -9,22 +10,31 @@ use crate::{
 use anyhow::{anyhow, Result};
 use mp2_common::{D, F};
 use plonky2::plonk::{circuit_data::CircuitData, config::GenericHashOut};
-use plonky2x::backend::{
-    circuit::{DefaultParameters, Groth16WrapperParameters},
-    wrapper::wrap::WrappedCircuit,
-};
+use plonky2x::backend::{circuit::DefaultParameters, wrapper::wrap::WrappedCircuit};
 use std::{
     fs::OpenOptions,
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
 
-type WrapCircuit = WrappedCircuit<DefaultParameters, Groth16WrapperParameters, D>;
+type WrapCircuit<G> = WrappedCircuit<DefaultParameters, <G as Groth16Curve>::WrapperParameters, D>;
 
-/// Compile the circuit data and generate the asset files of `r1cs.bin`,
+/// Compile the circuit data and generate the BN254 asset files of `r1cs.bin`,
 /// `pk.bin`, `vk.bin` and `Verifier.sol`.
 /// This function returns the full file path of the Solidity verifier contract.
 pub fn compile_and_generate_assets(
+    circuit_data: CircuitData<F, C, D>,
+    dst_asset_dir: &str,
+) -> Result<String> {
+    compile_and_generate_assets_for::<Bn254>(circuit_data, dst_asset_dir)
+}
+
+/// Compile the circuit data and generate the asset files over the curve `G`:
+/// `circuit.bin`, `r1cs.bin`, `pk.bin`, `vk.bin` and `Verifier.sol` (gnark's
+/// export for BN254, gnark-utils' EIP-2537 verifier for BLS12-381), with the
+/// circuit digest constant appended to the contract.
+/// This function returns the full file path of the Solidity verifier contract.
+pub fn compile_and_generate_assets_for<G: Groth16Curve>(
     circuit_data: CircuitData<F, C, D>,
     dst_asset_dir: &str,
 ) -> Result<String> {
@@ -33,14 +43,19 @@ pub fn compile_and_generate_assets(
     save_circuit_data(&circuit_data, dst_asset_dir)?;
 
     // Create the wrapped circuit.
-    let wrapper = WrapCircuit::build_from_raw_circuit(circuit_data);
+    let wrapper = WrapCircuit::<G>::build_from_raw_circuit(circuit_data);
 
     // Serialize the circuit data, verifier data and public inputs to JSON.
     let common_data = serde_json::to_string(&wrapper.wrapper_circuit.data.common)?;
     let verifier_data = serde_json::to_string(&wrapper.wrapper_circuit.data.verifier_only)?;
 
     // Generate these asset files by gnark-utils.
-    gnark_utils::compile_and_generate_assets(&common_data, &verifier_data, dst_asset_dir)?;
+    gnark_utils::compile_and_generate_assets(
+        &common_data,
+        &verifier_data,
+        dst_asset_dir,
+        G::CURVE,
+    )?;
 
     // Generate the full file path of the Solidity verifier contract.
     let verifier_contract_file_path = Path::new(dst_asset_dir)
@@ -49,7 +64,7 @@ pub fn compile_and_generate_assets(
         .to_string();
 
     // Add a constant of circuit digest to the verifier contract file.
-    add_circuit_digest_to_verifier_contract(&verifier_contract_file_path, &wrapper)?;
+    add_circuit_digest_to_verifier_contract::<G>(&verifier_contract_file_path, &wrapper)?;
 
     Ok(verifier_contract_file_path)
 }
@@ -66,7 +81,7 @@ fn save_circuit_data(circuit_data: &CircuitData<F, C, D>, dst_asset_dir: &str) -
 
 /// Get the wrapped circuit digest.
 /// <https://github.com/succinctlabs/succinctx/blob/9df6a9db651507d60ffa2d75eda3fe526d13f90a/plonky2x/core/src/backend/function/mod.rs#L97>
-fn wrapped_circuit_digest(wrapper: &WrapCircuit) -> String {
+fn wrapped_circuit_digest<G: Groth16Curve>(wrapper: &WrapCircuit<G>) -> String {
     // to_bytes() returns the representation as LE, but we want to save it on-chain as BE
     // because that is the format of the public input to the gnark plonky2 verifier.
     let mut circuit_digest_bytes = wrapper
@@ -81,25 +96,27 @@ fn wrapped_circuit_digest(wrapper: &WrapCircuit) -> String {
     // to store it in the solidity smart contract.
     //
     // Note that we don't need to do any sort of truncation of the most significant bits
-    // because the circuit digest already lives in the bn254 field because the prover config
-    // uses the Poseidon bn254 hasher.
+    // because the circuit digest already lives in the Groth16 curve's scalar field: the
+    // wrapper config hashes with Poseidon over that field (BN254 or BLS12-381).
     //
     // In the solidity smart contract we should not truncate the 3 most significant bits
     // like we do with input_hash and output_hash as the circuit digest has a small
-    // probability of being greater than 2^253 given that the field modulus is 254 bits.
+    // probability of being greater than 2^253 (both moduli are above 2^253).
     let mut padded = vec![0u8; 32];
     let digest_len = circuit_digest_bytes.len();
     padded[(32 - digest_len)..].copy_from_slice(&circuit_digest_bytes);
     format!("0x{}", hex::encode(padded))
 }
 
-/// Add a constant of circuit digest to the verifier contract file.
-fn add_circuit_digest_to_verifier_contract(
+/// Add the constants of circuit digest and proof size (`GROTH16_PROOF_WORDS`, the
+/// length of the `proof` array of `verifyProof`) to the verifier contract file.
+/// `Groth16VerifierExtension` reads both, so it works with either curve's verifier.
+fn add_circuit_digest_to_verifier_contract<G: Groth16Curve>(
     contract_file_path: &str,
-    wrapper: &WrapCircuit,
+    wrapper: &WrapCircuit<G>,
 ) -> Result<()> {
     // Get the wrapped circuit digest.
-    let circuit_digest = wrapped_circuit_digest(wrapper);
+    let circuit_digest = wrapped_circuit_digest::<G>(wrapper);
 
     let mut fd = OpenOptions::new()
         .read(true)
@@ -115,10 +132,15 @@ fn add_circuit_digest_to_verifier_contract(
         .rfind('}')
         .ok_or(anyhow!("No '}}' found in the verifier contract file"))?;
 
-    // Write the constant of circuit digest to the file.
+    // Write the constants of circuit digest and proof size to the file.
+    let proof_words = G::PROOF_WORDS;
     fd.seek(SeekFrom::Start(offset as u64))?;
     fd.write_all(
-        format!("\n    bytes32 constant CIRCUIT_DIGEST = {circuit_digest};\n}}").as_bytes(),
+        format!(
+            "\n    bytes32 constant CIRCUIT_DIGEST = {circuit_digest};\n\n    \
+             uint32 constant GROTH16_PROOF_WORDS = {proof_words};\n}}"
+        )
+        .as_bytes(),
     )?;
 
     Ok(())
