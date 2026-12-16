@@ -32,4 +32,4 @@ require (
 	rsc.io/tmplfunc v0.0.3 // indirect
 )
 
-replace github.com/succinctlabs/gnark-plonky2-verifier => github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261211121853-dde9fb4dbdbc
+replace github.com/succinctlabs/gnark-plonky2-verifier => github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261216144027-3b0e9d6789f6
