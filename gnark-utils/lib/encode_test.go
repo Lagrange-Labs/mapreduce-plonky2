@@ -62,43 +62,34 @@ func decodeWords(t *testing.T, words []string) []byte {
 	return out
 }
 
-// The BLS12-381 encoding must be EIP-2537: 16 words = A (G1), B (G2), C (G1), every base field
-// element as 64 bytes with 16 leading zero bytes, G2 coordinates ordered c0 then c1. Decoding
-// the words back must give exactly the proof's points, on the curve and in the subgroup.
+// The BLS12-381 encoding is gnark's MarshalSolidity: 12 words = A (G1, 96 bytes), B (G2,
+// 192 bytes), C (G1, 96 bytes), uncompressed. Decoding the words back must give exactly the
+// proof's points, on the curve and in the subgroup.
 func TestEncodeProofForEVMBLS12381(t *testing.T) {
 	proof := proveSquare(t, ecc.BLS12_381)
 	words, raw, err := EncodeProofForEVM(proof)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(words) != 16 {
-		t.Fatalf("got %d words, want 16", len(words))
+	if len(words) != 12 {
+		t.Fatalf("got %d words, want 12", len(words))
 	}
 	if len(raw) == 0 {
 		t.Fatal("raw proof is empty")
 	}
-
 	b := decodeWords(t, words)
-	fp := func(i int) []byte { // i-th 64-byte EIP-2537 base field element
-		elem := b[64*i : 64*(i+1)]
-		for _, z := range elem[:16] {
-			if z != 0 {
-				t.Fatalf("element %d: padding is not zero", i)
-			}
-		}
-		return elem[16:]
-	}
 
 	var a, c bls12381.G1Affine
 	var bs bls12381.G2Affine
-	a.X.SetBytes(fp(0))
-	a.Y.SetBytes(fp(1))
-	bs.X.A0.SetBytes(fp(2))
-	bs.X.A1.SetBytes(fp(3))
-	bs.Y.A0.SetBytes(fp(4))
-	bs.Y.A1.SetBytes(fp(5))
-	c.X.SetBytes(fp(6))
-	c.Y.SetBytes(fp(7))
+	if _, err := a.SetBytes(b[:96]); err != nil {
+		t.Fatalf("A: %v", err)
+	}
+	if _, err := bs.SetBytes(b[96:288]); err != nil {
+		t.Fatalf("B: %v", err)
+	}
+	if _, err := c.SetBytes(b[288:]); err != nil {
+		t.Fatalf("C: %v", err)
+	}
 
 	p := proof.(*groth16_bls12381.Proof)
 	if !a.Equal(&p.Ar) || !bs.Equal(&p.Bs) || !c.Equal(&p.Krs) {

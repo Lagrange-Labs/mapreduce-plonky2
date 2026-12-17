@@ -31,7 +31,7 @@ pub fn compile_and_generate_assets(
 
 /// Compile the circuit data and generate the asset files over the curve `G`:
 /// `circuit.bin`, `r1cs.bin`, `pk.bin`, `vk.bin` and `Verifier.sol` (gnark's
-/// export for BN254, gnark-utils' EIP-2537 verifier for BLS12-381), with the
+/// export: on the EIP-196/197 precompiles for BN254, EIP-2537 for BLS12-381), with the
 /// circuit digest constant appended to the contract.
 /// This function returns the full file path of the Solidity verifier contract.
 pub fn compile_and_generate_assets_for<G: Groth16Curve>(

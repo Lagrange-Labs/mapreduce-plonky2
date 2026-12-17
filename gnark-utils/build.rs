@@ -20,7 +20,7 @@ fn main() {
         .try_compile(lib_name)
     {
         if format!("{e}").starts_with("Failed to find tool.") {
-            fail(" Failed to find Go. Please install Go 1.20.".to_string());
+            fail(" Failed to find Go. Please install Go 1.27.4 or later.".to_string());
         } else {
             fail(format!("{e}"));
         }

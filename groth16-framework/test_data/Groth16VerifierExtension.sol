@@ -59,7 +59,7 @@ contract Groth16VerifierExtension is Verifier {
 
     // The start uint256 offset of the public inputs in calldata:
     // groth16_proof_number (GROTH16_PROOF_WORDS, defined by the Verifier: 8 for BN254,
-    // 16 for BLS12-381) + groth16_input_number (3)
+    // 12 for BLS12-381) + groth16_input_number (3)
     uint32 constant PI_OFFSET = GROTH16_PROOF_WORDS + GROTH16_INPUT_WORDS;
 
     // These values are aligned and each is an uint256.
@@ -144,7 +144,8 @@ contract Groth16VerifierExtension is Verifier {
         );
 
         // Verify the Groth16 proof.
-        this.verifyProof(proofs, inputs);
+        // gnark's verifiers take the proof as bytes: the concatenated words.
+        this.verifyProof(abi.encodePacked(proofs), inputs);
 
         return inputs;
     }

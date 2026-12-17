@@ -145,8 +145,8 @@ mod tests {
     }
 
     /// Test proving and verifying with a simple circuit, over BLS12-381.
-    /// Solidity verification is skipped here (revm 3.5 has no EIP-2537); the generated
-    /// contract is tested with forge in gnark-utils (lib/solidity_bls12381_test.go).
+    /// Solidity verification runs on the in-process Prague EVM; gnark's exported contract is
+    /// also tested with forge in gnark-utils (lib/solidity_test.go).
     #[ignore] // Ignore for long running time in CI.
     #[serial]
     #[test]
@@ -159,13 +159,13 @@ mod tests {
         // Build for the simple circuit and generate the plonky2 proof.
         let (circuit_data, proof) = plonky2_build_and_prove();
 
-        // Generate the asset files, including the EIP-2537 Solidity verifier.
+        // Generate the asset files, including gnark's EIP-2537 Solidity verifier.
         let contract = compile_and_generate_assets_for::<Bls12381>(circuit_data, ASSET_DIR)
             .expect("Failed to generate the asset files");
         let contract = std::fs::read_to_string(contract).unwrap();
-        assert!(contract.contains("PRECOMPILE_PAIRING_CHECK"));
+        assert!(contract.contains("PRECOMPILE_BLS12_PAIR"));
         assert!(contract.contains("bytes32 constant CIRCUIT_DIGEST = 0x"));
-        assert!(contract.contains("uint32 constant GROTH16_PROOF_WORDS = 16;"));
+        assert!(contract.contains("uint32 constant GROTH16_PROOF_WORDS = 12;"));
 
         // Test Groth16 proving and off-chain verification.
         crate::test_utils::test_groth16_proving_and_verification_for::<Bls12381>(ASSET_DIR, &proof);
