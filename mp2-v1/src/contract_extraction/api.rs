@@ -19,6 +19,7 @@ use recursion_framework::{
     framework::{RecursiveCircuitInfo, RecursiveCircuits},
 };
 use serde::{Deserialize, Serialize};
+use verifiable_db::payment::PaymentVerifier;
 
 type LeafWires = leaf::LeafWires<MAX_LEAF_NODE_LEN>;
 type BranchWires = branch::BranchWires<MAX_BRANCH_NODE_LEN>;
@@ -97,6 +98,16 @@ const NUM_IO: usize = PublicInputs::<F>::TOTAL_LEN;
 const CIRCUIT_SET_SIZE: usize = 3;
 
 impl PublicParameters {
+    /// Export all three contract trie circuits, including extension nodes.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.set;
+        vec![
+            PaymentVerifier::recursive("contract.leaf", self.leaf.circuit_data(), set),
+            PaymentVerifier::recursive("contract.extension", self.extension.circuit_data(), set),
+            PaymentVerifier::recursive("contract.branch", self.branch.circuit_data(), set),
+        ]
+    }
+
     /// Generates the circuit parameters for the MPT circuits.
     fn build() -> Self {
         let config = default_config();

@@ -7,15 +7,44 @@ mod circuit;
 pub(crate) mod public_inputs;
 
 use crate::{C, D, F};
-use anyhow::Result;
+use alloy::{
+    consensus::Header,
+    primitives::{keccak256, U256},
+    rlp::Decodable,
+};
+use anyhow::{ensure, Result};
 use mp2_common::{
     default_config,
     proof::serialize_proof,
     serialization::{deserialize, serialize},
+    utils::{Endianness, FromFields, Packer, ToFields},
 };
 use serde::{Deserialize, Serialize};
 
 pub use public_inputs::PublicInputs;
+
+/// Compare verified public inputs with the header supplied in the indexing task.
+/// A malformed header, inconsistent task height or unexpected input layout
+/// returns an error. A different statement returns `Ok(false)`.
+pub fn matches_header(mut rlp: &[u8], inputs: &[F], block_number: u64) -> Result<bool> {
+    let hash = keccak256(rlp);
+    let header = Header::decode(&mut rlp)?;
+    ensure!(
+        rlp.is_empty() && header.number == block_number,
+        "inconsistent block task"
+    );
+    ensure!(
+        inputs.len() == PublicInputs::<F>::TOTAL_LEN,
+        "unexpected block layout"
+    );
+    let pi = PublicInputs::from_slice(inputs);
+    Ok(
+        pi.block_hash_raw() == hash.pack(Endianness::Little).to_fields()
+            && pi.prev_block_hash_raw() == header.parent_hash.pack(Endianness::Little).to_fields()
+            && pi.state_root_raw() == header.state_root.pack(Endianness::Little).to_fields()
+            && U256::from_fields(pi.block_number_raw()) == U256::from(header.number),
+    )
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct CircuitInput(Vec<u8>);
@@ -65,11 +94,14 @@ impl PublicParameters {
 
 #[cfg(test)]
 mod test {
+    use super::{matches_header, PublicInputs, PublicParameters};
     use crate::{C, D, F};
     use alloy::{
+        consensus::Header,
         eips::BlockNumberOrTag,
-        primitives::U256,
+        primitives::{B256, U256},
         providers::{Provider, ProviderBuilder},
+        rlp,
     };
     use anyhow::Result;
     use mp2_common::{
@@ -78,8 +110,45 @@ mod test {
         utils::{Endianness, FromFields, Packer, ToFields},
     };
     use mp2_test::eth::get_sepolia_url;
+    use plonky2::field::types::Field;
 
-    use crate::block_extraction::{public_inputs::PublicInputs, PublicParameters};
+    #[test]
+    fn test_matches_header() -> Result<()> {
+        let header = Header {
+            number: 20_000_000,
+            parent_hash: B256::with_last_byte(1),
+            state_root: B256::with_last_byte(2),
+            ..Default::default()
+        };
+        let encoded = rlp::encode(&header);
+        let inputs = PublicInputs::<F>::from_parts(
+            &header.hash_slow().pack(Endianness::Little).to_fields(),
+            &header.parent_hash.pack(Endianness::Little).to_fields(),
+            &U256::from(header.number).to_fields(),
+            &header.state_root.pack(Endianness::Little).to_fields(),
+        )
+        .to_vec();
+        assert!(matches_header(&encoded, &inputs, header.number)?);
+
+        // Change one limb at a time so every public input is checked independently.
+        for i in 0..inputs.len() {
+            let mut other = inputs.clone();
+            other[i] += F::ONE;
+            assert!(
+                !matches_header(&encoded, &other, header.number)?,
+                "input {i}"
+            );
+        }
+
+        assert!(matches_header(&encoded, &inputs, header.number + 1).is_err());
+        assert!(matches_header(&encoded, &inputs[1..], header.number).is_err());
+        assert!(matches_header(&encoded[1..], &inputs, header.number).is_err());
+        let mut trailing = encoded;
+        trailing.push(0);
+        assert!(matches_header(&trailing, &inputs, header.number).is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn test_api() -> Result<()> {
         let params = PublicParameters::build();

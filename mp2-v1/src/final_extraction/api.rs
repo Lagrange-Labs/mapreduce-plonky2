@@ -21,7 +21,7 @@ use crate::{
     indexing::ColumnID,
     values_extraction::compute_table_row_digest,
 };
-use verifiable_db::ivc::PublicInputs as IvcPublicInputs;
+use verifiable_db::{ivc::PublicInputs as IvcPublicInputs, payment::PaymentVerifier};
 
 use super::{
     base_circuit::BaseCircuitInput,
@@ -79,6 +79,18 @@ const FINAL_EXTRACTION_CIRCUIT_SET_SIZE: usize = 4;
 pub(super) const NUM_IO: usize = PublicInputs::<Target>::TOTAL_LEN;
 
 impl PublicParameters {
+    /// Export the terminal verifier for each final extraction input.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.circuit_set;
+        vec![
+            PaymentVerifier::recursive("final.simple", self.simple.circuit_data(), set),
+            PaymentVerifier::recursive("final.lengthed", self.lengthed.circuit_data(), set),
+            PaymentVerifier::recursive("final.merge", self.merge.circuit_data(), set),
+            // Off-chain tables use the dummy circuit through CircuitInput::NoProvable.
+            PaymentVerifier::recursive("final.offchain", self.dummy.circuit_data(), set),
+        ]
+    }
+
     pub fn build(
         block_vk: VerifierCircuitData<F, C, D>,
         contract_circuit_set: &RecursiveCircuits<F, C, D>,

@@ -8,6 +8,7 @@ use recursion_framework::{
     framework::{RecursiveCircuitInfo, RecursiveCircuits},
 };
 use serde::{Deserialize, Serialize};
+use verifiable_db::payment::PaymentVerifier;
 
 use crate::{
     api::InputNode,
@@ -79,6 +80,16 @@ pub struct PublicParameters {
 }
 
 impl PublicParameters {
+    /// Export the length trie circuits independently of which paths the auditor supports.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.set;
+        vec![
+            PaymentVerifier::recursive("length.leaf", self.leaf.circuit_data(), set),
+            PaymentVerifier::recursive("length.extension", self.extension.circuit_data(), set),
+            PaymentVerifier::recursive("length.branch", self.branch.circuit_data(), set),
+        ]
+    }
+
     /// Number of public inputs used in the circuits.
     pub const NUM_PUBLIC_INPUTS: usize = PublicInputs::<F>::TOTAL_LEN;
 

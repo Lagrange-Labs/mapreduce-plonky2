@@ -1,4 +1,4 @@
-use crate::{C, D, F};
+use crate::{payment::PaymentVerifier, C, D, F};
 use alloy::primitives::U256;
 use anyhow::Result;
 use mp2_common::{default_config, proof::ProofWithVK, types::HashOutput};
@@ -43,6 +43,16 @@ pub struct PublicParameters {
 const ROW_IO_LEN: usize = super::PublicInputs::<F>::total_len();
 
 impl PublicParameters {
+    /// Export the leaf, partial and full node verifiers from the row circuit set.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.row_set;
+        vec![
+            PaymentVerifier::recursive("row.leaf", self.leaf.circuit_data(), set),
+            PaymentVerifier::recursive("row.partial", self.partial.circuit_data(), set),
+            PaymentVerifier::recursive("row.full", self.full.circuit_data(), set),
+        ]
+    }
+
     pub fn build(cells_set: &RecursiveCircuits<F, C, D>) -> Self {
         const ROW_CIRCUIT_SET_SIZE: usize = 3;
         let builder = CircuitWithUniversalVerifierBuilder::<F, D, ROW_IO_LEN>::new::<C>(

@@ -35,6 +35,7 @@ use recursion_framework::{
 };
 use serde::{Deserialize, Serialize};
 use std::array;
+use verifiable_db::payment::PaymentVerifier;
 
 type ExtensionInput = ProofInputSerialized<InputNode>;
 type BranchInput = ProofInputSerialized<InputNode>;
@@ -484,6 +485,27 @@ where
             }
         }
     }
+
+    /// Export the value trie verifiers used by indexing tasks.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = self.get_circuit_set();
+        vec![
+            PaymentVerifier::recursive("values.leaf_single", self.leaf_single.circuit_data(), set),
+            PaymentVerifier::recursive(
+                "values.leaf_mapping",
+                self.leaf_mapping.circuit_data(),
+                set,
+            ),
+            PaymentVerifier::recursive("values.extension", self.extension.circuit_data(), set),
+            // TestBranchCircuits uses sizes 1, 4 and 9. Only b9 is shared with BranchCircuits.
+            #[cfg(not(test))]
+            PaymentVerifier::recursive("values.b2", self.branches.b2.circuit_data(), set),
+            PaymentVerifier::recursive("values.b9", self.branches.b9.circuit_data(), set),
+            #[cfg(not(test))]
+            PaymentVerifier::recursive("values.b16", self.branches.b16.circuit_data(), set),
+        ]
+    }
+
     pub(crate) fn get_circuit_set(&self) -> &RecursiveCircuits<F, C, D> {
         #[cfg(not(test))]
         let set = &self.set;

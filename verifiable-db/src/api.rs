@@ -4,6 +4,7 @@ use crate::{
     block_tree, cells_tree,
     extraction::{ExtractionPI, ExtractionPIWrap},
     ivc,
+    payment::PaymentVerifier,
     query::{self, api::Parameters as QueryParams, pi_len as query_pi_len},
     revelation::{self, api::Parameters as RevelationParams, pi_len as revelation_pi_len},
     row_tree::{self},
@@ -55,6 +56,20 @@ impl<E: ExtractionPIWrap> PublicParameters<E>
 where
     [(); E::PI::TOTAL_LEN]:,
 {
+    /// Collect the tree and IVC verifiers for indexing tasks. The empty cell
+    /// and the IVC base case are internal inputs to those tasks.
+    pub fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let mut data = self.cells_tree.payment_verifiers();
+        data.extend(self.rows_tree.payment_verifiers());
+        data.extend(self.block_tree.payment_verifiers());
+        data.push(PaymentVerifier::recursive(
+            "ivc",
+            self.ivc.get_ivc_circuit_data(),
+            self.ivc.get_circuit_set(),
+        ));
+        data
+    }
+
     pub fn get_params_info(&self) -> Result<Vec<u8>> {
         let params_info = ParamsInfo {
             preprocessing_circuit_set: self.ivc.get_circuit_set().clone(),

@@ -19,6 +19,7 @@ pub mod block_tree;
 pub mod cells_tree;
 pub mod extraction;
 pub mod ivc;
+pub mod payment;
 /// Module for circuits for simple queries
 pub mod query;
 #[cfg(feature = "results_tree")]
