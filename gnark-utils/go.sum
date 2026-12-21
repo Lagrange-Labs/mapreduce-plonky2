@@ -1,5 +1,5 @@
-github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261217205734-af33d8c0bf07 h1:LDz+rsDIG/SEXJdcljhxu1cbTIIdEqXhv7FVyGqI4UU=
-github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261217205734-af33d8c0bf07/go.mod h1:IxxUHtlcUPEj/8gErg/BkSIpqeH0bR5m15SEbJCwAkk=
+github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261221130902-98690a091fa5 h1:w8mlifMhmEkQrdxsI5rCf8eaAyOEs70AG4HGhrZ/Bqc=
+github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261221130902-98690a091fa5/go.mod h1:IxxUHtlcUPEj/8gErg/BkSIpqeH0bR5m15SEbJCwAkk=
 github.com/bits-and-blooms/bitset v1.25.0 h1:0Ro0qF4abCkM6SqWPVj29sFhAbMPAZpaDD7xhJ10beM=
 github.com/bits-and-blooms/bitset v1.25.0/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM=

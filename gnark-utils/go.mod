@@ -26,4 +26,4 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 )
 
-replace github.com/succinctlabs/gnark-plonky2-verifier => github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261217205734-af33d8c0bf07
+replace github.com/succinctlabs/gnark-plonky2-verifier => github.com/Lagrange-Labs/gnark-plonky2-verifier v0.1.1-0.20261221130902-98690a091fa5
