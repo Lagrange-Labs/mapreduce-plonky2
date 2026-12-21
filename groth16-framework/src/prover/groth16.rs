@@ -81,7 +81,7 @@ impl<G: Groth16Curve> Groth16Prover<G> {
     /// `groth16_proof.proofs + groth16_proof.inputs + plonky2_proof.public_inputs`.
     /// In the combined bytes, each part has number as:
     /// - groth16_proof.proofs: `G::PROOF_WORDS` * U256 (BN254: 8 = 256 bytes,
-    ///   BLS12-381: 16 = 512 bytes)
+    ///   BLS12-381: 12 = 384 bytes)
     /// - groth16_proof.inputs: 3 * U256 = 96 bytes
     /// - plonky2_proof.public_inputs: the encoded public inputs exported by user
     pub fn prove(&self, plonky2_proof: &[u8]) -> Result<Vec<u8>> {

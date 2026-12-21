@@ -32,7 +32,7 @@ pub struct Bn254;
 impl Groth16Curve for Bn254 {
     type WrapperParameters = Groth16WrapperParameters;
     const CURVE: Curve = Curve::Bn254;
-    /// A, B, C in EIP-197 encoding: 2 + 4 + 2 words.
+    /// A, B, C as gnark's BN254 Solidity verifier takes them (EIP-197 encoding): 2 + 4 + 2 words.
     const PROOF_WORDS: usize = 8;
 }
 
@@ -43,6 +43,7 @@ pub struct Bls12381;
 impl Groth16Curve for Bls12381 {
     type WrapperParameters = Groth16Bls12381WrapperParameters;
     const CURVE: Curve = Curve::Bls12_381;
-    /// A, B, C in EIP-2537 encoding (64 bytes per base field element): 4 + 8 + 4 words.
-    const PROOF_WORDS: usize = 16;
+    /// A, B, C as gnark's BLS12-381 Solidity verifier takes them (48 bytes per base field
+    /// element, 384 bytes): 3 + 6 + 3 words.
+    const PROOF_WORDS: usize = 12;
 }

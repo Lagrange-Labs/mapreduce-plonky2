@@ -33,7 +33,6 @@ import (
 	"unsafe"
 
 	"github.com/consensys/gnark-crypto/ecc"
-	bls12381_fp "github.com/consensys/gnark-crypto/ecc/bls12-381/fp"
 	"github.com/consensys/gnark/backend/groth16"
 	groth16_bls12381 "github.com/consensys/gnark/backend/groth16/bls12-381"
 	groth16_bn254 "github.com/consensys/gnark/backend/groth16/bn254"
@@ -433,17 +432,11 @@ func SaveVerifierCircuit(assetDir string, r1cs constraint.ConstraintSystem, pk g
 func SaveVerifierSolidity(assetDir string, vk groth16.VerifyingKey) error {
 	// Create a new buffer and export the VerifyingKey into it as a Solidity
 	// contract and convert the buffer content to a string for further
-	// manipulation. gnark only exports BN254 verifiers; the BLS12-381 one
-	// (EIP-2537) comes from solidity_bls12381.go.
+	// manipulation. gnark exports both curves' verifiers: BN254 on the EIP-196/197
+	// precompiles, BLS12-381 on the EIP-2537 ones (Prague). Both take the proof as
+	// `bytes` in the layout of the proof's MarshalSolidity (see EncodeProofForEVM).
 	buf := new(bytes.Buffer)
-	var err error
-	switch vk := vk.(type) {
-	case *groth16_bls12381.VerifyingKey:
-		err = ExportSolidityBLS12381(vk, buf)
-	default:
-		err = vk.ExportSolidity(buf)
-	}
-	if err != nil {
+	if err := vk.ExportSolidity(buf); err != nil {
 		return errors.Wrap(err, "export verifying key to solidity")
 	}
 	content := buf.String()
@@ -549,17 +542,24 @@ func LoadVerifierKey(assetDir string, curve ecc.ID) (groth16.VerifyingKey, error
 	return vk, nil
 }
 
-// fpSize is the size of a 32-byte EVM word, used for BN254 base field elements and for the
-// scalar field elements (public inputs) of both curves.
+// fpSize is the size of a 32-byte EVM word, used for the proof words and for the scalar
+// field elements (public inputs) of both curves.
 const fpSize = 4 * 8
 
-// EncodeProofForEVM returns the raw gnark proof bytes and the proof as 32-byte hex words in
-// the layout the on-chain verifier expects:
-//   - BN254 (8 words): A, B, C as EIP-197 encodes them (gnark's raw serialization, G2
-//     coordinates ordered c1, c0).
-//   - BLS12-381 (16 words): A (G1), B (G2), C (G1) in EIP-2537 encoding: every base field
-//     element as 64 bytes (16 zero bytes, then 48 big-endian bytes), G2 coordinates ordered
-//     c0, c1. A G1 point is 4 words, a G2 point 8.
+// solidityProof is implemented by the BN254 and BLS12-381 gnark proofs: MarshalSolidity
+// returns the `proof` bytes their exported Solidity verifier's verifyProof takes.
+type solidityProof interface {
+	MarshalSolidity() []byte
+}
+
+// EncodeProofForEVM returns the raw gnark proof bytes and the proof, as 32-byte hex words,
+// in the layout gnark's exported Solidity verifier takes (`verifyProof(bytes proof, ...)`,
+// the proof being the concatenation of the words). It is the proof's MarshalSolidity:
+//   - BN254 (8 words, 256 bytes): A, B, C as EIP-197 encodes them (G2 coordinates ordered
+//     c1, c0).
+//   - BLS12-381 (12 words, 384 bytes): A (G1, 96 bytes), B (G2, 192 bytes), C (G1, 96 bytes),
+//     every base field element as 48 big-endian bytes, G2 coordinates ordered c1, c0; the
+//     verifier converts them to the EIP-2537 encoding.
 func EncodeProofForEVM(proof groth16.Proof) ([]string, []byte, error) {
 	var buf bytes.Buffer
 	if _, err := proof.WriteRawTo(&buf); err != nil {
@@ -568,45 +568,30 @@ func EncodeProofForEVM(proof groth16.Proof) ([]string, []byte, error) {
 	proofBytes := buf.Bytes()
 	Logger.Info().Msg("proof byte length: " + strconv.Itoa(len(proofBytes)))
 
+	// Commitments would need extra on-chain inputs; the bit decomposition range checker is
+	// what keeps the circuit free of them.
+	var nbCommitments int
 	switch p := proof.(type) {
 	case *groth16_bn254.Proof:
-		// Ensure proofBytes contains enough data for the expected operation.
-		expectedLength := fpSize * 8
-		if len(proofBytes) < expectedLength {
-			return nil, nil, fmt.Errorf("proofBytes length is %d, expected at least %d", len(proofBytes), expectedLength)
-		}
-		proofs := make([]string, 8)
-		for i := 0; i < 8; i++ {
-			proofs[i] = "0x" + hex.EncodeToString(proofBytes[i*fpSize:(i+1)*fpSize])
-		}
-		return proofs, proofBytes, nil
-
+		nbCommitments = len(p.Commitments)
 	case *groth16_bls12381.Proof:
-		// Commitments would need extra on-chain handling; the bit decomposition range
-		// checker is what keeps the circuit free of them.
-		if len(p.Commitments) != 0 {
-			return nil, nil, fmt.Errorf("proof has %d Pedersen commitments, the EVM encoding supports none", len(p.Commitments))
-		}
-		var words []string
-		appendFp := func(e *bls12381_fp.Element) {
-			b := e.Bytes() // 48 bytes, big-endian, canonical
-			var padded [2 * fpSize]byte
-			copy(padded[2*fpSize-len(b):], b[:])
-			words = append(words,
-				"0x"+hex.EncodeToString(padded[:fpSize]),
-				"0x"+hex.EncodeToString(padded[fpSize:]))
-		}
-		appendFp(&p.Ar.X)
-		appendFp(&p.Ar.Y)
-		appendFp(&p.Bs.X.A0)
-		appendFp(&p.Bs.X.A1)
-		appendFp(&p.Bs.Y.A0)
-		appendFp(&p.Bs.Y.A1)
-		appendFp(&p.Krs.X)
-		appendFp(&p.Krs.Y)
-		return words, proofBytes, nil
+		nbCommitments = len(p.Commitments)
+	default:
+		return nil, nil, fmt.Errorf("unsupported proof type %T", proof)
 	}
-	return nil, nil, fmt.Errorf("unsupported proof type %T", proof)
+	if nbCommitments != 0 {
+		return nil, nil, fmt.Errorf("proof has %d Pedersen commitments, the EVM encoding supports none", nbCommitments)
+	}
+
+	solidityBytes := proof.(solidityProof).MarshalSolidity()
+	if len(solidityBytes)%fpSize != 0 {
+		return nil, nil, fmt.Errorf("Solidity proof is %d bytes, not a whole number of words", len(solidityBytes))
+	}
+	words := make([]string, len(solidityBytes)/fpSize)
+	for i := range words {
+		words[i] = "0x" + hex.EncodeToString(solidityBytes[i*fpSize:(i+1)*fpSize])
+	}
+	return words, proofBytes, nil
 }
 
 func ProveCircuit(

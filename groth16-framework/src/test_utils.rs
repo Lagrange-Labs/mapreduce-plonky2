@@ -100,8 +100,8 @@ fn groth16_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
 }
 
 /// Test the Solidity verification: the proof verifies, and the same proof with a tampered
-/// public input is rejected. `verifyProof` takes `G::PROOF_WORDS` proof words (8 for BN254,
-/// 16 for BLS12-381).
+/// public input is rejected. gnark's `verifyProof` takes the proof as bytes: the
+/// concatenation of the `G::PROOF_WORDS` proof words (8 for BN254, 12 for BLS12-381).
 fn evm_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
     let solidity_file_path = Path::new(asset_dir)
         .join("Verifier.sol")
@@ -109,21 +109,26 @@ fn evm_verify<G: Groth16Curve>(asset_dir: &str, proof: &Groth16Proof) {
         .to_string();
 
     // Build the contract interface for encoding the arguments of verification function.
-    let signature = format!(
-        "function verifyProof(uint256[{}] calldata proof, uint256[3] calldata input)",
-        G::PROOF_WORDS
-    );
-    let abi = JsonAbi::parse([signature.as_str()]).unwrap();
+    let abi =
+        JsonAbi::parse(["function verifyProof(bytes calldata proof, uint256[3] calldata input)"])
+            .unwrap();
     let contract = Interface::new(abi);
 
+    let proof_bytes: Vec<u8> = proof
+        .proofs
+        .iter()
+        .flat_map(|s| hex_to_u256(s).unwrap().to_be_bytes::<32>())
+        .collect();
     let encode = |inputs: &[String]| {
-        let input = [&proof.proofs[..], inputs].map(|s| {
+        let input = [
+            DynSolValue::Bytes(proof_bytes.clone()),
             DynSolValue::FixedArray(
-                s.iter()
+                inputs
+                    .iter()
                     .map(|s| DynSolValue::Uint(hex_to_u256(s).unwrap(), 256))
                     .collect(),
-            )
-        });
+            ),
+        ];
         contract
             .encode_input("verifyProof", &input)
             .expect("Failed to encode the inputs of Solidity contract function verifyProof")
