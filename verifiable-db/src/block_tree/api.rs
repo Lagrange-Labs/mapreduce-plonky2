@@ -8,7 +8,7 @@ use super::{
     parent::{ParentCircuit, RecursiveParentInput, RecursiveParentWires},
     PublicInputs,
 };
-use crate::{C, D, F, H};
+use crate::{payment::PaymentVerifier, C, D, F, H};
 use alloy::primitives::U256;
 use anyhow::Result;
 use mp2_common::{default_config, proof::ProofWithVK, types::HashOutput};
@@ -132,6 +132,16 @@ where
     [(); E::PI::TOTAL_LEN]:,
     [(); <H as Hasher<F>>::HASH_SIZE]:,
 {
+    /// Export the block index verifiers, including the membership circuit.
+    pub(crate) fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.set;
+        vec![
+            PaymentVerifier::recursive("index.leaf", self.leaf.circuit_data(), set),
+            PaymentVerifier::recursive("index.parent", self.parent.circuit_data(), set),
+            PaymentVerifier::recursive("index.membership", self.membership.circuit_data(), set),
+        ]
+    }
+
     /// Generates the circuit parameters for the circuits.
     pub fn build(
         extraction_set: &RecursiveCircuits<F, C, D>,

@@ -8,7 +8,7 @@ use super::{
     public_inputs::PublicInputs,
     Cell,
 };
-use crate::{C, D, F};
+use crate::{payment::PaymentVerifier, C, D, F};
 use alloy::primitives::U256;
 use anyhow::Result;
 use mp2_common::{
@@ -143,6 +143,16 @@ const NUM_IO: usize = PublicInputs::<F>::total_len();
 const CIRCUIT_SET_SIZE: usize = 4;
 
 impl PublicParameters {
+    /// Export the cell node verifiers, excluding the reusable empty child.
+    pub fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let set = &self.inner.set;
+        vec![
+            PaymentVerifier::recursive("cell.leaf", self.inner.leaf.circuit_data(), set),
+            PaymentVerifier::recursive("cell.partial", self.inner.partial_node.circuit_data(), set),
+            PaymentVerifier::recursive("cell.full", self.inner.full_node.circuit_data(), set),
+        ]
+    }
+
     /// Generates the circuit parameters for the circuits.
     fn build() -> Self {
         let config = default_config();

@@ -43,6 +43,7 @@ use plonky2::{
 use serde::{Deserialize, Serialize};
 use verifiable_db::{
     block_tree::add_primary_index_to_digest, ivc::add_provable_data_commitment_prefix,
+    payment::PaymentVerifier,
 };
 
 /// Struct containing the expected input MPT Extension/Branch node
@@ -99,6 +100,23 @@ pub struct PublicParameters<const MAX_COLUMNS: usize> {
         verifiable_db::api::PublicParameters<final_extraction::PublicInputs<'static, Target>>,
 }
 impl<const MAX_COLUMNS: usize> PublicParameters<MAX_COLUMNS> {
+    /// Export the extraction and tree verifiers for independent indexing audits.
+    /// The auditor selects the terminal circuit from the assigned task and
+    /// decides which variants it supports. Exporting a verifier alone does
+    /// not make a task eligible for payment.
+    pub fn payment_verifiers(&self) -> Vec<PaymentVerifier> {
+        let mut data = vec![PaymentVerifier::plain(
+            "block",
+            self.block_extraction.circuit_data(),
+        )];
+        data.extend(self.contract_extraction.payment_verifiers());
+        data.extend(self.length_extraction.payment_verifiers());
+        data.extend(self.values_extraction.payment_verifiers());
+        data.extend(self.final_extraction.payment_verifiers());
+        data.extend(self.tree_creation.payment_verifiers());
+        data
+    }
+
     pub fn get_params_info(&self) -> Result<Vec<u8>> {
         self.tree_creation.get_params_info()
     }
