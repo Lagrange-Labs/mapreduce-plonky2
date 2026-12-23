@@ -1,8 +1,29 @@
 # Changelog
 
+## [4.0.0] - 2026-12-23
+
+[Compare b572f95 ... 8002b8c](https://github.com/Lagrange-Labs/mapreduce-plonky2/compare/b572f95cee4ea43ef7d5d9c1aab014b0f65ce5ee...8002b8c7bf66bd39e431bc7b354df4907b7164c6)
+
+### Features
+
+
+
+- Add compute root for merkle path - in [PR #500](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/500)
+
+- BLS12-381 Groth16 wrapper, EIP-2537 Solidity verifier - in [PR #501](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/501)
+
+- Expose preprocessing verifier data for indexing payment audits - in [PR #503](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/503)
+
+
+### Miscellaneous Tasks
+
+
+
+- Upgrade gnark - in [PR #502](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/502)
+
 ## [3.0.0] - 2025-05-26
 
-[Compare 399b10c ... c6f3af4](https://github.com/Lagrange-Labs/mapreduce-plonky2/compare/399b10c44232935e6da8af4e64b9e172dd228eaf...c6f3af4f37cfd284a9bfca3c14945123183b2c78)
+[Compare 399b10c ... b572f95](https://github.com/Lagrange-Labs/mapreduce-plonky2/compare/399b10c44232935e6da8af4e64b9e172dd228eaf...b572f95cee4ea43ef7d5d9c1aab014b0f65ce5ee)
 
 ### Features
 
@@ -38,6 +59,13 @@
 - Pin rust - in [PR #497](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/497)
 
 - Update devenv - in [PR #498](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/498)
+
+
+### Release
+
+
+
+- V3.0.0 - in [PR #499](https://github.com/Lagrange-Labs/mapreduce-plonky2/pull/499)
 
 ## [2.1.1] - 2025-05-12
 
