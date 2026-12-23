@@ -1,6 +1,6 @@
 [package]
 name = "parsil"
-version = "3.0.0"
+version = "4.0.0"
 edition = "2021"
 
 [lib]
@@ -24,8 +24,8 @@ sqlparser.workspace = true
 stderrlog = { workspace = true, optional = true }
 thiserror.workspace = true
 
-ryhope = { path = "../ryhope" , version = "3.0.0" }
-verifiable-db = { path = "../verifiable-db" , version = "3.0.0" }
+ryhope = { path = "../ryhope" , version = "4.0.0" }
+verifiable-db = { path = "../verifiable-db" , version = "4.0.0" }
 
 [features]
 cli = ["dep:stderrlog", "dep:clap"]
